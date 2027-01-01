@@ -454,6 +454,88 @@ function setAllHadir() {
     document.querySelectorAll('.att-radio[value="hadir"]').forEach(r => { r.checked = true; });
     updateAbsensiCounters();
 }
+function getWeeklyMaxHari() {
+    const el = document.getElementById('wk_jumlah_hari');
+    let v = el ? parseInt(el.value, 10) : 3;
+    if (isNaN(v) || v < 1) v = 1;
+    if (v > 7) v = 7;
+    if (el) el.value = v;
+    return v;
+}
+function stepWeeklyHari(delta) {
+    const el = document.getElementById('wk_jumlah_hari');
+    if (!el) return;
+    let v = parseInt(el.value, 10);
+    if (isNaN(v)) v = 3;
+    el.value = Math.max(1, Math.min(7, v + delta));
+    onWeeklyHariChange();
+}
+function onWeeklyHariChange() {
+    const maxH = getWeeklyMaxHari();
+    document.querySelectorAll('.wk-student-row').forEach(row => {
+        const pid = parseInt(row.getAttribute('data-pid'), 10);
+        recalcWeeklyRow(pid, maxH);
+    });
+}
+function stepWeeklyField(pid, field, delta) {
+    const el = document.getElementById('wk_' + field + '_' + pid);
+    if (!el) return;
+    const maxH = getWeeklyMaxHari();
+    let v = parseInt(el.value, 10);
+    if (isNaN(v)) v = 0;
+    el.value = Math.max(0, Math.min(maxH, v + delta));
+    recalcWeeklyRow(pid, maxH, field);
+}
+function recalcWeeklyRow(pid, maxHariArg, changedField) {
+    const maxH = maxHariArg || getWeeklyMaxHari();
+    const hEl = document.getElementById('wk_hadir_' + pid);
+    const iEl = document.getElementById('wk_izin_' + pid);
+    const sEl = document.getElementById('wk_sakit_' + pid);
+    if (!hEl || !iEl || !sEl) return;
+
+    let h = Math.max(0, Math.min(maxH, parseInt(hEl.value, 10) || 0));
+    let iz = Math.max(0, Math.min(maxH, parseInt(iEl.value, 10) || 0));
+    let sk = Math.max(0, Math.min(maxH, parseInt(sEl.value, 10) || 0));
+
+    // Jika total melebihi jumlah hari, kurangi field lain agar tetap valid
+    let overflow = (h + iz + sk) - maxH;
+    if (overflow > 0) {
+        if (changedField === 'hadir') {
+            const cutI = Math.min(iz, overflow); iz -= cutI; overflow -= cutI;
+            const cutS = Math.min(sk, overflow); sk -= cutS; overflow -= cutS;
+        } else if (changedField === 'izin') {
+            const cutH = Math.min(h, overflow); h -= cutH; overflow -= cutH;
+            const cutS = Math.min(sk, overflow); sk -= cutS; overflow -= cutS;
+        } else if (changedField === 'sakit') {
+            const cutI = Math.min(iz, overflow); iz -= cutI; overflow -= cutI;
+            const cutH = Math.min(h, overflow); h -= cutH; overflow -= cutH;
+        } else {
+            const cutS = Math.min(sk, overflow); sk -= cutS; overflow -= cutS;
+            const cutI = Math.min(iz, overflow); iz -= cutI; overflow -= cutI;
+            const cutH = Math.min(h, overflow); h -= cutH; overflow -= cutH;
+        }
+    }
+    hEl.value = h; iEl.value = iz; sEl.value = sk;
+    const alfa = Math.max(0, maxH - (h + iz + sk));
+    const badge = document.getElementById('wk_alfa_badge_' + pid);
+    if (badge) {
+        badge.textContent = 'Alfa: ' + alfa;
+        badge.className = 'badge rounded-pill ' + (alfa > 0 ? 'bg-danger' : 'bg-light text-muted border');
+    }
+}
+function setWeeklyAllHadir() {
+    const maxH = getWeeklyMaxHari();
+    document.querySelectorAll('.wk-student-row').forEach(row => {
+        const pid = parseInt(row.getAttribute('data-pid'), 10);
+        const hEl = document.getElementById('wk_hadir_' + pid);
+        const iEl = document.getElementById('wk_izin_' + pid);
+        const sEl = document.getElementById('wk_sakit_' + pid);
+        if (hEl) hEl.value = maxH;
+        if (iEl) iEl.value = 0;
+        if (sEl) sEl.value = 0;
+        recalcWeeklyRow(pid, maxH);
+    });
+}
 function stepCapaian(pid, delta, maxHal) {
     const input = document.getElementById('hal_input_' + pid);
     if (!input) return;

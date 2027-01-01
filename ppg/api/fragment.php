@@ -107,6 +107,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         spaJson($res);
     }
+    if (isset($_POST['save_absensi_mingguan'])) {
+        $res = $ppg->saveAbsensiMingguan($_POST);
+        $wkR = urlencode($_POST['minggu_mulai'] ?? date('Y-m-d'));
+        $kR = (int)($_POST['jadwal_id'] ?? 0);
+        if (!empty($res['success'])) {
+            $res['celebrate_title'] = 'Alhamdulillah, Mugi Lancar Barokah';
+            $res['celebrate_subtitle'] = $res['message'] ?? 'Rekap absensi mingguan berhasil disimpan.';
+        }
+        $res['reload_query'] = "page=absensi&mode=mingguan&minggu={$wkR}&jadwal_id={$kR}";
+        spaJson($res);
+    }
     if (isset($_POST['save_user'])) {
         $res = $ppg->saveUser($_POST);
         $res['reload_query'] = 'page=users&tab=akun';

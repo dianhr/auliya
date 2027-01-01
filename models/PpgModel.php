@@ -263,6 +263,26 @@ class PpgModel {
                 `setting_value` TEXT NULL,
                 `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+            "CREATE TABLE IF NOT EXISTS `ppg_absensi_mingguan` (
+                `id` INT AUTO_INCREMENT PRIMARY KEY,
+                `minggu_mulai` DATE NOT NULL,
+                `minggu_selesai` DATE NOT NULL,
+                `jadwal_id` INT NOT NULL,
+                `peserta_id` INT NOT NULL,
+                `jenjang` VARCHAR(30) NOT NULL DEFAULT '',
+                `jumlah_hari` INT NOT NULL DEFAULT 1,
+                `jumlah_hadir` INT NOT NULL DEFAULT 0,
+                `jumlah_izin` INT NOT NULL DEFAULT 0,
+                `jumlah_sakit` INT NOT NULL DEFAULT 0,
+                `jumlah_alfa` INT NOT NULL DEFAULT 0,
+                `catatan` VARCHAR(255) NULL,
+                `dicatat_oleh` VARCHAR(50) NULL,
+                `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY `uniq_ppg_absm_week_kelas_peserta` (`minggu_mulai`, `jadwal_id`, `peserta_id`),
+                INDEX `idx_ppg_absm_minggu` (`minggu_mulai`),
+                INDEX `idx_ppg_absm_jadwal` (`jadwal_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         ];
 
         foreach ($tables as $sql) {
@@ -1597,21 +1617,76 @@ class PpgModel {
         return $rows;
     }
 
+    public function getAbsensiMingguan($mingguMulai, $jadwalId) {
+        $stmt = $this->conn->prepare(
+            "SELECT * FROM ppg_absensi_mingguan WHERE minggu_mulai = ? AND jadwal_id = ?"
+        );
+        $stmt->bind_param("si", $mingguMulai, $jadwalId);
+        $stmt->execute();
+        $res = $stmt->get_result();
+        $map = [];
+        while ($row = $res->fetch_assoc()) {
+            $map[(int)$row['peserta_id']] = $row;
+        }
+        return $map;
+    }
+
+    public function saveAbsensiMingguanBatch($mingguMulai, $mingguSelesai, $jadwalId, $records, $dicatatOleh) {
+        $stmt = $this->conn->prepare(
+            "INSERT INTO ppg_absensi_mingguan
+                (minggu_mulai, minggu_selesai, jadwal_id, peserta_id, jenjang, jumlah_hari, jumlah_hadir, jumlah_izin, jumlah_sakit, jumlah_alfa, catatan, dicatat_oleh)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+                minggu_selesai = VALUES(minggu_selesai),
+                jenjang = VALUES(jenjang),
+                jumlah_hari = VALUES(jumlah_hari),
+                jumlah_hadir = VALUES(jumlah_hadir),
+                jumlah_izin = VALUES(jumlah_izin),
+                jumlah_sakit = VALUES(jumlah_sakit),
+                jumlah_alfa = VALUES(jumlah_alfa),
+                catatan = VALUES(catatan),
+                dicatat_oleh = VALUES(dicatat_oleh)"
+        );
+        if (!$stmt) return false;
+
+        $saved = 0;
+        foreach ($records as $r) {
+            $pid = (int)$r['peserta_id'];
+            $jen = (string)$r['jenjang'];
+            $jHari = (int)$r['jumlah_hari'];
+            $jHadir = (int)$r['jumlah_hadir'];
+            $jIzin = (int)$r['jumlah_izin'];
+            $jSakit = (int)$r['jumlah_sakit'];
+            $jAlfa = (int)$r['jumlah_alfa'];
+            $cat = (string)$r['catatan'];
+            $stmt->bind_param(
+                "ssiisiiiiiss",
+                $mingguMulai, $mingguSelesai, $jadwalId, $pid, $jen,
+                $jHari, $jHadir, $jIzin, $jSakit, $jAlfa, $cat, $dicatatOleh
+            );
+            if ($stmt->execute()) {
+                $saved++;
+            }
+        }
+        return $saved;
+    }
+
     // ==================== BERANDA: REKAP PER KELAS & EWS ML ====================
 
     public function getRekapKehadiranPerKelas($days = 30) {
         $days = (int)$days;
         $dateCond = $days > 0 ? " AND a.tanggal >= DATE_SUB(CURDATE(), INTERVAL {$days} DAY)" : "";
+        $weekCond = $days > 0 ? " AND m.minggu_selesai >= DATE_SUB(CURDATE(), INTERVAL {$days} DAY)" : "";
         $sql = "SELECT j.id, j.nama_kelas, j.jenjang, j.hari, j.jam_mulai, j.jam_selesai,
                        p.nama_lengkap AS nama_pengajar,
                        COALESCE(ka.jumlah_anggota, 0) AS jumlah_anggota,
                        COALESCE(ka.jumlah_laki, 0) AS jumlah_laki,
                        COALESCE(ka.jumlah_perempuan, 0) AS jumlah_perempuan,
-                       COUNT(a.id) AS total_catatan,
-                       SUM(CASE WHEN a.status_kehadiran = 'hadir' THEN 1 ELSE 0 END) AS hadir,
-                       SUM(CASE WHEN a.status_kehadiran = 'izin' THEN 1 ELSE 0 END) AS izin,
-                       SUM(CASE WHEN a.status_kehadiran = 'sakit' THEN 1 ELSE 0 END) AS sakit,
-                       SUM(CASE WHEN a.status_kehadiran = 'alfa' THEN 1 ELSE 0 END) AS alfa
+                       COALESCE(da.total_catatan, 0) + COALESCE(wm.w_total, 0) AS total_catatan,
+                       COALESCE(da.hadir, 0) + COALESCE(wm.w_hadir, 0) AS hadir,
+                       COALESCE(da.izin, 0) + COALESCE(wm.w_izin, 0) AS izin,
+                       COALESCE(da.sakit, 0) + COALESCE(wm.w_sakit, 0) AS sakit,
+                       COALESCE(da.alfa, 0) + COALESCE(wm.w_alfa, 0) AS alfa
                 FROM ppg_jadwal j
                 LEFT JOIN ppg_pengajar p ON p.id = j.pengajar_id
                 LEFT JOIN (
@@ -1624,9 +1699,29 @@ class PpgModel {
                     WHERE ps.status = 'aktif'
                     GROUP BY ka2.jadwal_id
                 ) ka ON ka.jadwal_id = j.id
-                LEFT JOIN ppg_absensi a ON a.jadwal_id = j.id {$dateCond}
+                LEFT JOIN (
+                    SELECT a.jadwal_id,
+                           COUNT(a.id) AS total_catatan,
+                           SUM(CASE WHEN a.status_kehadiran = 'hadir' THEN 1 ELSE 0 END) AS hadir,
+                           SUM(CASE WHEN a.status_kehadiran = 'izin' THEN 1 ELSE 0 END) AS izin,
+                           SUM(CASE WHEN a.status_kehadiran = 'sakit' THEN 1 ELSE 0 END) AS sakit,
+                           SUM(CASE WHEN a.status_kehadiran = 'alfa' THEN 1 ELSE 0 END) AS alfa
+                    FROM ppg_absensi a
+                    WHERE 1=1 {$dateCond}
+                    GROUP BY a.jadwal_id
+                ) da ON da.jadwal_id = j.id
+                LEFT JOIN (
+                    SELECT m.jadwal_id,
+                           SUM(m.jumlah_hadir + m.jumlah_izin + m.jumlah_sakit + m.jumlah_alfa) AS w_total,
+                           SUM(m.jumlah_hadir) AS w_hadir,
+                           SUM(m.jumlah_izin) AS w_izin,
+                           SUM(m.jumlah_sakit) AS w_sakit,
+                           SUM(m.jumlah_alfa) AS w_alfa
+                    FROM ppg_absensi_mingguan m
+                    WHERE 1=1 {$weekCond}
+                    GROUP BY m.jadwal_id
+                ) wm ON wm.jadwal_id = j.id
                 WHERE j.aktif = 1
-                GROUP BY j.id
                 ORDER BY " . self::jenjangOrderSql('j.jenjang') . ", j.nama_kelas ASC";
 
         $res = $this->conn->query($sql);

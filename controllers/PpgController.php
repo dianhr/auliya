@@ -1229,6 +1229,93 @@ class PpgController {
         return $this->model->getRekapKetercapaianPeserta($jenjang);
     }
 
+    public function getAbsensiMingguan($mingguMulai, $jadwalId) {
+        return $this->model->getAbsensiMingguan($mingguMulai, (int)$jadwalId);
+    }
+
+    public function saveAbsensiMingguan($post) {
+        if (!$this->hasPermission('absensi_input')) {
+            return ['success' => false, 'message' => 'Akses ditolak. Role Anda tidak memiliki izin input absensi.'];
+        }
+        if (!$this->verifyCSRFToken($post['csrf_token'] ?? '')) {
+            return ['success' => false, 'message' => 'Token keamanan tidak valid.'];
+        }
+
+        $jadwalId = isset($post['jadwal_id']) ? (int)$post['jadwal_id'] : 0;
+        if ($jadwalId <= 0) {
+            return ['success' => false, 'message' => 'Pilih kelas terlebih dahulu.'];
+        }
+
+        $allowedPesertaIds = null;
+        if ($this->isScopedToOwnClasses()) {
+            $myKelas = $this->getJadwalForCurrentUser();
+            $myKelasIds = array_map(function($k) { return (int)$k['id']; }, $myKelas);
+            if (!in_array($jadwalId, $myKelasIds, true)) {
+                return ['success' => false, 'message' => 'Akses ditolak. Kelas ini tidak di-mapping untuk Anda.'];
+            }
+            $allowedPesertaIds = $this->model->getKelasAnggotaIds($jadwalId);
+        }
+
+        $rawDate = trim((string)($post['minggu_mulai'] ?? date('Y-m-d')));
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawDate)) {
+            $rawDate = date('Y-m-d');
+        }
+        // Normalisasi ke Senin–Minggu
+        $dt = new DateTime($rawDate);
+        $dow = (int)$dt->format('N'); // 1=Senin .. 7=Minggu
+        if ($dow > 1) {
+            $dt->modify('-' . ($dow - 1) . ' days');
+        }
+        $mingguMulai = $dt->format('Y-m-d');
+        $dtEnd = clone $dt;
+        $dtEnd->modify('+6 days');
+        $mingguSelesai = $dtEnd->format('Y-m-d');
+
+        $jumlahHari = isset($post['jumlah_hari']) ? max(1, min(7, (int)$post['jumlah_hari'])) : 1;
+        $hadirMap = $post['jml_hadir'] ?? [];
+        $izinMap = $post['jml_izin'] ?? [];
+        $sakitMap = $post['jml_sakit'] ?? [];
+        $jenjangMap = $post['peserta_jenjang'] ?? [];
+        $catatanMap = $post['catatan_mingguan'] ?? [];
+
+        if (empty($hadirMap) || !is_array($hadirMap)) {
+            return ['success' => false, 'message' => 'Tidak ada data santri untuk disimpan.'];
+        }
+
+        $records = [];
+        foreach ($hadirMap as $pid => $hVal) {
+            $pidInt = (int)$pid;
+            if ($allowedPesertaIds !== null && !in_array($pidInt, $allowedPesertaIds, true)) {
+                continue;
+            }
+            $h = max(0, min($jumlahHari, (int)$hVal));
+            $iz = max(0, min($jumlahHari - $h, (int)($izinMap[$pid] ?? 0)));
+            $sk = max(0, min($jumlahHari - $h - $iz, (int)($sakitMap[$pid] ?? 0)));
+            $al = max(0, $jumlahHari - $h - $iz - $sk);
+            $records[] = [
+                'peserta_id' => $pidInt,
+                'jenjang' => (string)($jenjangMap[$pid] ?? ''),
+                'jumlah_hari' => $jumlahHari,
+                'jumlah_hadir' => $h,
+                'jumlah_izin' => $iz,
+                'jumlah_sakit' => $sk,
+                'jumlah_alfa' => $al,
+                'catatan' => trim((string)($catatanMap[$pid] ?? '')),
+            ];
+        }
+
+        $user = $this->currentUser();
+        $dicatatOleh = $user['username'] ?? 'pengajar';
+        $saved = $this->model->saveAbsensiMingguanBatch($mingguMulai, $mingguSelesai, $jadwalId, $records, $dicatatOleh);
+        if ($saved !== false) {
+            return [
+                'success' => true,
+                'message' => "Rekap absensi mingguan ({$mingguMulai} s.d. {$mingguSelesai}, {$jumlahHari} hari) berhasil disimpan untuk {$saved} santri.",
+            ];
+        }
+        return ['success' => false, 'message' => 'Gagal menyimpan rekap absensi mingguan.'];
+    }
+
     public function getAbsensiTidakHadirByDate($tanggal = '', $statusFilter = '') {
         return $this->model->getAbsensiTidakHadirByDate($tanggal, $statusFilter);
     }
