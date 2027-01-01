@@ -954,6 +954,10 @@ class PpgController {
         return $this->model->getEskulLaporan($uname, 30);
     }
 
+    public function getEskulLaporanAdmin($eskulNama = '', $bulan = '') {
+        return $this->model->getEskulLaporanAdmin(trim((string)$eskulNama), trim((string)$bulan), 300);
+    }
+
     public function saveEskulLaporan($post) {
         if (!$this->isLoggedIn()) {
             return ['success' => false, 'message' => 'Akses ditolak.'];

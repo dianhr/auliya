@@ -32,12 +32,13 @@ $currentUser = $ppg->currentUser();
 $isAdminPpg = $ppg->isAdminPpg();
 $isScopedRole = $ppg->isScopedToOwnClasses();
 
-$allowedPages = ['dashboard', 'users', 'setting_ppg', 'peserta', 'naik_kelas', 'kurikulum', 'absensi', 'musyawaroh', 'jadwal', 'mapping', 'update'];
+$allowedPages = ['dashboard', 'users', 'setting_ppg', 'peserta', 'naik_kelas', 'kurikulum', 'absensi', 'laporan', 'musyawaroh', 'jadwal', 'mapping', 'update'];
 $page = $_GET['page'] ?? 'dashboard';
 if (!in_array($page, $allowedPages, true)) {
     $page = 'dashboard';
 }
 $activeStep = isset($_GET['step']) ? (int)$_GET['step'] : 1;
+$activeLapTab = $_GET['tab'] ?? 'kehadiran';
 $musySumNav = $ppg->getMusyawarohSummary();
 $jmlUsulanPending = (int)($musySumNav['baru'] ?? 0) + (int)($musySumNav['diagendakan'] ?? 0);
 
@@ -336,6 +337,28 @@ ppgRenderHead('Portal Admin PPG - Gapura Panca Waluya Jawa Barat', '#0f4c3a', '#
         <a href="ppg_admin.php?page=kurikulum&tab=rekap" data-spa-link data-spa-nav="kurikulum" class="ppg-nav-link <?= $page === 'kurikulum' ? 'active' : '' ?>">
             <i class="fas fa-chart-simple"></i><span>Rekap Capaian</span>
         </a>
+    <?php endif; ?>
+    <?php if ($isAdminPpg || $ppg->hasPermission('dashboard') || $ppg->hasPermission('absensi_rekap') || $ppg->hasPermission('kurikulum_rekap')): ?>
+        <a href="ppg_admin.php?page=laporan&tab=kehadiran" data-spa-link data-spa-nav="laporan" class="ppg-nav-link <?= $page === 'laporan' ? 'active' : '' ?>">
+            <i class="fas fa-file-lines"></i><span>Laporan PPG</span>
+        </a>
+        <div class="ps-3 mb-1">
+            <a href="ppg_admin.php?page=laporan&tab=kehadiran" data-spa-link data-spa-nav="laporan" class="ppg-nav-link py-1 small <?= ($page === 'laporan' && $activeLapTab === 'kehadiran') ? 'active' : 'opacity-75' ?>">
+                <i class="fas fa-clipboard-check"></i><span>1. Kehadiran per Kelas</span>
+            </a>
+            <a href="ppg_admin.php?page=laporan&tab=materi" data-spa-link data-spa-nav="laporan" class="ppg-nav-link py-1 small <?= ($page === 'laporan' && $activeLapTab === 'materi') ? 'active' : 'opacity-75' ?>">
+                <i class="fas fa-book-open"></i><span>2. Ketercapaian Materi</span>
+            </a>
+            <a href="ppg_admin.php?page=laporan&tab=masalah" data-spa-link data-spa-nav="laporan" class="ppg-nav-link py-1 small <?= ($page === 'laporan' && $activeLapTab === 'masalah') ? 'active' : 'opacity-75' ?>">
+                <i class="fas fa-triangle-exclamation"></i><span>3. Permasalahan</span>
+            </a>
+            <a href="ppg_admin.php?page=laporan&tab=jumlah_siswa" data-spa-link data-spa-nav="laporan" class="ppg-nav-link py-1 small <?= ($page === 'laporan' && $activeLapTab === 'jumlah_siswa') ? 'active' : 'opacity-75' ?>">
+                <i class="fas fa-users"></i><span>4. Jumlah Siswa (L+P)</span>
+            </a>
+            <a href="ppg_admin.php?page=laporan&tab=eskul" data-spa-link data-spa-nav="laporan" class="ppg-nav-link py-1 small <?= ($page === 'laporan' && $activeLapTab === 'eskul') ? 'active' : 'opacity-75' ?>">
+                <i class="fas fa-trophy"></i><span>5. Ekstrakurikuler</span>
+            </a>
+        </div>
     <?php endif; ?>
     <?php if ($isAdminPpg || $ppg->hasPermission('dashboard')): ?>
         <a href="ppg_admin.php?page=musyawaroh" data-spa-link data-spa-nav="musyawaroh" class="ppg-nav-link justify-content-between <?= $page === 'musyawaroh' ? 'active' : '' ?>">
@@ -1722,6 +1745,27 @@ function exportMusyawarohExcel(rows) {
     XLSX.utils.book_append_sheet(wb, ws, 'Usulan Musyawaroh');
     const tgl = new Date().toISOString().slice(0, 10);
     XLSX.writeFile(wb, 'Rekap_Usulan_Musyawaroh_PPG_' + tgl + '.xlsx');
+}
+function exportLaporanPpgExcel() {
+    const el = document.getElementById('laporanExportData');
+    if (!el) return;
+    let payload = null;
+    try { payload = JSON.parse(el.textContent || '{}'); } catch (e) { payload = null; }
+    if (!payload || !Array.isArray(payload.rows) || payload.rows.length === 0) {
+        alert('Belum ada data pada laporan ini untuk diexport.');
+        return;
+    }
+    if (typeof XLSX === 'undefined') {
+        alert('Library Excel (SheetJS) belum termuat. Pastikan koneksi internet aktif lalu coba lagi.');
+        return;
+    }
+    const aoa = [payload.headers].concat(payload.rows);
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    const wb = XLSX.utils.book_new();
+    const sheetName = String(payload.tab || 'Laporan').substring(0, 28);
+    XLSX.utils.book_append_sheet(wb, ws, sheetName);
+    const tgl = new Date().toISOString().slice(0, 10);
+    XLSX.writeFile(wb, 'Laporan_PPG_' + sheetName + '_' + tgl + '.xlsx');
 }
 </script>
 <?php include __DIR__ . '/views/ppg_capaian_grid_modal.php'; ?>

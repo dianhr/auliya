@@ -1421,6 +1421,38 @@ class PpgModel {
         return $rows;
     }
 
+    public function getEskulLaporanAdmin($eskulNama = '', $bulan = '', $limit = 300) {
+        $limit = max(1, (int)$limit);
+        $sql = "SELECT e.*, j.nama_kelas
+                FROM ppg_eskul_laporan e
+                LEFT JOIN ppg_jadwal j ON j.id = e.jadwal_id
+                WHERE 1=1";
+        $params = [];
+        $types = '';
+        if ($eskulNama !== '') {
+            $sql .= " AND e.eskul_nama = ?";
+            $params[] = $eskulNama;
+            $types .= 's';
+        }
+        if ($bulan !== '' && preg_match('/^\d{4}-\d{2}$/', $bulan)) {
+            $sql .= " AND DATE_FORMAT(e.tanggal, '%Y-%m') = ?";
+            $params[] = $bulan;
+            $types .= 's';
+        }
+        $sql .= " ORDER BY e.tanggal DESC, e.id DESC LIMIT {$limit}";
+        $stmt = $this->conn->prepare($sql);
+        if (!empty($params)) {
+            $stmt->bind_param($types, ...$params);
+        }
+        $stmt->execute();
+        $res = $stmt->get_result();
+        $rows = [];
+        while ($row = $res->fetch_assoc()) {
+            $rows[] = $row;
+        }
+        return $rows;
+    }
+
     public function saveEskulLaporan($data) {
         $this->addEskulMaster($data['eskul_nama']);
         $jadwalVal = !empty($data['jadwal_id']) ? (int)$data['jadwal_id'] : null;

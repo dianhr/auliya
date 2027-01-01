@@ -310,7 +310,7 @@ $page = $_GET['page'] ?? '';
 $moduleFile = null;
 
 if ($portal === 'admin') {
-    $allowed = ['dashboard', 'setting_ppg', 'peserta', 'naik_kelas', 'jadwal', 'mapping', 'kurikulum', 'absensi', 'musyawaroh', 'users', 'update'];
+    $allowed = ['dashboard', 'setting_ppg', 'peserta', 'naik_kelas', 'jadwal', 'mapping', 'kurikulum', 'absensi', 'laporan', 'musyawaroh', 'users', 'update'];
     if (!in_array($page, $allowed, true)) $page = 'dashboard';
     $permOk = false;
     switch ($page) {
@@ -324,6 +324,7 @@ if ($portal === 'admin') {
         case 'mapping':   $permOk = $ppg->hasPermission('mapping'); break;
         case 'kurikulum': $permOk = $ppg->hasPermission('kurikulum_materi') || $ppg->hasPermission('kurikulum_capaian') || $ppg->hasPermission('kurikulum_rekap'); break;
         case 'absensi':   $permOk = $ppg->hasPermission('absensi_input') || $ppg->hasPermission('absensi_rekap'); break;
+        case 'laporan':   $permOk = $ppg->isAdminPpg() || $ppg->hasPermission('dashboard') || $ppg->hasPermission('absensi_rekap') || $ppg->hasPermission('kurikulum_rekap'); break;
         case 'musyawaroh': $permOk = $ppg->isAdminPpg() || $ppg->hasPermission('dashboard'); break;
         case 'users':     $permOk = $ppg->hasPermission('users'); break;
         case 'update':    $permOk = $ppg->isAdminPpg(); break;
