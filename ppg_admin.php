@@ -459,12 +459,120 @@ ppgRenderHead('Portal Admin PPG - Gapura Panca Waluya Jawa Barat', '#0f4c3a', '#
 
 <?php ppgRenderFooterScripts(true); ?>
 <!-- SheetJS CDN untuk Download Template & Import Excel (.xlsx/.xls/.csv) -->
-<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';document.head.appendChild(s);"></script>
+<script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" onerror="var s=document.createElement('script');s.defer=true;s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';document.head.appendChild(s);"></script>
 <!-- Chart.js CDN untuk Grafik Batang Murid per Kelas di Beranda -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <script>
 let _berandaChartInstance = null;
+let _berandaMonthlyChartInstance = null;
+function initBerandaMonthlyChart() {
+    const canvas = document.getElementById('berandaKehadiranBulananChart');
+    const dataEl = document.getElementById('berandaKehadiranBulananData');
+    if (!canvas || !dataEl || typeof window.Chart === 'undefined') return;
+    if (_berandaMonthlyChartInstance) {
+        _berandaMonthlyChartInstance.destroy();
+        _berandaMonthlyChartInstance = null;
+    }
+    let items = [];
+    try { items = JSON.parse(dataEl.textContent || '[]'); } catch (e) { return; }
+    if (!Array.isArray(items) || items.length === 0) return;
+
+    const labels = items.map(it => it.label || it.ym);
+    _berandaMonthlyChartInstance = new Chart(canvas.getContext('2d'), {
+        type: 'bar',
+        data: {
+            labels: labels,
+            datasets: [
+                {
+                    type: 'line',
+                    label: '% Kehadiran',
+                    data: items.map(it => Number(it.persen_hadir || 0)),
+                    borderColor: '#16a34a',
+                    backgroundColor: 'rgba(22, 163, 74, 0.14)',
+                    borderWidth: 2.5,
+                    tension: 0.32,
+                    pointRadius: 4,
+                    pointBackgroundColor: '#0f4c3a',
+                    pointBorderColor: '#ffffff',
+                    pointBorderWidth: 1.5,
+                    yAxisID: 'yPct',
+                    order: 0
+                },
+                {
+                    label: 'Hadir',
+                    data: items.map(it => Number(it.hadir || 0)),
+                    backgroundColor: '#0f4c3a',
+                    stack: 'abs',
+                    maxBarThickness: 38,
+                    order: 2
+                },
+                {
+                    label: 'Izin',
+                    data: items.map(it => Number(it.izin || 0)),
+                    backgroundColor: '#d4a017',
+                    stack: 'abs',
+                    maxBarThickness: 38,
+                    order: 2
+                },
+                {
+                    label: 'Sakit',
+                    data: items.map(it => Number(it.sakit || 0)),
+                    backgroundColor: '#0284c7',
+                    stack: 'abs',
+                    maxBarThickness: 38,
+                    order: 2
+                },
+                {
+                    label: 'Alfa',
+                    data: items.map(it => Number(it.alfa || 0)),
+                    backgroundColor: '#dc2626',
+                    borderRadius: { topLeft: 4, topRight: 4 },
+                    stack: 'abs',
+                    maxBarThickness: 38,
+                    order: 2
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+                legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } },
+                tooltip: {
+                    callbacks: {
+                        label: function(ctx) {
+                            if (ctx.dataset.yAxisID === 'yPct') {
+                                return ' ' + ctx.dataset.label + ': ' + ctx.parsed.y + '%';
+                            }
+                            return ' ' + ctx.dataset.label + ': ' + ctx.parsed.y + ' catatan';
+                        }
+                    }
+                }
+            },
+            scales: {
+                x: { stacked: true, grid: { display: false } },
+                y: {
+                    stacked: true,
+                    beginAtZero: true,
+                    position: 'left',
+                    title: { display: true, text: 'Jumlah Catatan', font: { size: 11 } },
+                    ticks: { precision: 0 }
+                },
+                yPct: {
+                    beginAtZero: true,
+                    max: 100,
+                    position: 'right',
+                    grid: { drawOnChartArea: false },
+                    title: { display: true, text: '% Kehadiran', font: { size: 11 } },
+                    ticks: { callback: v => v + '%' }
+                }
+            }
+        }
+    });
+}
 function initBerandaChart() {
+    initBerandaMonthlyChart();
     const canvas = document.getElementById('berandaMuridBarChart');
     const dataEl = document.getElementById('berandaMuridChartData');
     if (!canvas || !dataEl || typeof window.Chart === 'undefined') return;
@@ -584,6 +692,22 @@ function exportBerandaExcel() {
         { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 13 }, { wch: 14 }
     ];
     XLSX.utils.book_append_sheet(wb, wsRekap, 'Rekap_Kehadiran_Kelas');
+
+    // Sheet 1B: Analisis Kehadiran per Bulan
+    if (Array.isArray(payload.analisis_bulanan) && payload.analisis_bulanan.length > 0) {
+        const abHeader = ['Bulan', 'Kode', 'Hadir', 'Izin', 'Sakit', 'Alfa', 'Total Catatan', 'Kehadiran (%)', 'Alfa (%)'];
+        const abRows = payload.analisis_bulanan.map(b => [
+            b.label, b.ym, b.hadir, b.izin, b.sakit, b.alfa, b.total, b.persen_hadir, b.persen_alfa
+        ]);
+        const wsAb = XLSX.utils.aoa_to_sheet([
+            ['ANALISIS KEHADIRAN PER BULAN PPG'],
+            ['Dicetak: ' + (payload.tanggal_cetak || '-')],
+            [],
+            abHeader,
+            ...abRows
+        ]);
+        XLSX.utils.book_append_sheet(wb, wsAb, 'Analisis_Bulanan');
+    }
 
     // Sheet 2: AWS ML Risiko Kehadiran & Prediksi Solusi
     const awsHeader = [

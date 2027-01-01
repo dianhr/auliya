@@ -49,15 +49,23 @@ class PpgController {
             $database = new Database();
             $this->db = $database->getConnection();
             $this->model = new PpgModel($this->db);
-            $this->model->ensurePpgTables();
+            $this->model->ensurePpgTables(false);
             if ($this->isLoggedIn() && !empty($_SESSION['ppg_user']['id'])) {
-                $freshUser = $this->model->getUserById((int)$_SESSION['ppg_user']['id']);
-                if ($freshUser) {
-                    $_SESSION['ppg_user']['role'] = $freshUser['role'];
-                    $_SESSION['ppg_user']['pengajar_id'] = $freshUser['pengajar_id'];
-                    $_SESSION['ppg_user']['nama_lengkap'] = $freshUser['nama_lengkap'];
-                    $_SESSION['ppg_user']['jabatan'] = $freshUser['jabatan'];
-                    $this->currentRoleData = $this->model->getRoleByKode($freshUser['role']);
+                $now = time();
+                $lastSync = (int)($_SESSION['ppg_user_synced_at'] ?? 0);
+                if ($lastSync === 0 || ($now - $lastSync) >= 60 || empty($_SESSION['ppg_role_cache'])) {
+                    $freshUser = $this->model->getUserById((int)$_SESSION['ppg_user']['id']);
+                    if ($freshUser) {
+                        $_SESSION['ppg_user']['role'] = $freshUser['role'];
+                        $_SESSION['ppg_user']['pengajar_id'] = $freshUser['pengajar_id'];
+                        $_SESSION['ppg_user']['nama_lengkap'] = $freshUser['nama_lengkap'];
+                        $_SESSION['ppg_user']['jabatan'] = $freshUser['jabatan'];
+                        $this->currentRoleData = $this->model->getRoleByKode($freshUser['role']);
+                        $_SESSION['ppg_role_cache'] = $this->currentRoleData;
+                        $_SESSION['ppg_user_synced_at'] = $now;
+                    }
+                } else {
+                    $this->currentRoleData = $_SESSION['ppg_role_cache'];
                 }
             }
         } catch (Throwable $e) {
@@ -315,6 +323,7 @@ class PpgController {
             }
             $_SESSION['ppg_logged_in'] = true;
             $_SESSION['ppg_user'] = $user;
+            unset($_SESSION['ppg_user_synced_at'], $_SESSION['ppg_role_cache']);
             $this->setActiveJadwalId((int)$jadwalId);
             return ['success' => true, 'message' => 'Login berhasil!'];
         }
@@ -330,7 +339,7 @@ class PpgController {
     }
 
     public function logout() {
-        unset($_SESSION['ppg_logged_in'], $_SESSION['ppg_user'], $_SESSION['ppg_csrf_token'], $_SESSION['ppg_active_jadwal_id']);
+        unset($_SESSION['ppg_logged_in'], $_SESSION['ppg_user'], $_SESSION['ppg_csrf_token'], $_SESSION['ppg_active_jadwal_id'], $_SESSION['ppg_user_synced_at'], $_SESSION['ppg_role_cache']);
         header("Location: ppg.php");
         exit;
     }
@@ -1740,6 +1749,11 @@ class PpgController {
         return $this->model->getRekapKehadiranPerKelas($days);
     }
 
+    public function getAnalisisKehadiranBulanan($months = 6) {
+        $m = in_array((int)$months, [6, 12], true) ? (int)$months : 6;
+        return $this->model->getAnalisisKehadiranBulanan($m);
+    }
+
     public function getEwsAbsensiMlData($days = 60) {
         return $this->model->getEwsAbsensiMlData($days);
     }
@@ -2021,7 +2035,7 @@ class PpgController {
         @unlink($tmpZip);
 
         // Jalankan migrasi tabel PPG otomatis setelah file diperbarui
-        $this->model->ensurePpgTables();
+        $this->model->ensurePpgTables(true);
         if ($latestSha !== '') {
             $this->model->saveSetting('update_last_commit', $latestSha);
         }
@@ -2040,7 +2054,7 @@ class PpgController {
         if (!$this->verifyCSRFToken($post['csrf_token'] ?? '')) {
             return ['success' => false, 'message' => 'Token keamanan tidak valid.'];
         }
-        $this->model->ensurePpgTables();
+        $this->model->ensurePpgTables(true);
         return ['success' => true, 'message' => 'Sinkronisasi & migrasi seluruh tabel PPG berhasil dijalankan.'];
     }
 

@@ -1,12 +1,25 @@
 <?php
 class PpgModel {
+    const SCHEMA_VERSION = '2027-01-01-v2';
     private $conn;
 
     public function __construct($db) {
         $this->conn = $db;
     }
 
-    public function ensurePpgTables() {
+    public function ensurePpgTables($force = false) {
+        $cacheFile = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'ppg_schema_' . md5(__FILE__) . '.ver';
+        if (!$force) {
+            if (isset($_SESSION['ppg_schema_ver']) && $_SESSION['ppg_schema_ver'] === self::SCHEMA_VERSION) {
+                return true;
+            }
+            if (@is_file($cacheFile) && trim((string)@file_get_contents($cacheFile)) === self::SCHEMA_VERSION) {
+                if (session_status() === PHP_SESSION_ACTIVE) {
+                    $_SESSION['ppg_schema_ver'] = self::SCHEMA_VERSION;
+                }
+                return true;
+            }
+        }
         $sqlRoles = "CREATE TABLE IF NOT EXISTS `ppg_roles` (
             `id` INT AUTO_INCREMENT PRIMARY KEY,
             `kode_role` VARCHAR(50) NOT NULL UNIQUE,
@@ -407,6 +420,26 @@ class PpgModel {
         if ($halSelCol && $halSelCol->num_rows === 0) {
             $this->conn->query("ALTER TABLE `ppg_capaian_materi` ADD COLUMN `halaman_selesai` TEXT NULL AFTER `halaman_dicapai`");
         }
+
+        // Indeks performa tambahan untuk query rekap, beranda & laporan (aman dijalankan sekali)
+        $extraIndexes = [
+            ['ppg_peserta', 'idx_ppg_peserta_status_jenjang', '(`status`, `jenjang`)'],
+            ['ppg_kelas_anggota', 'idx_ppg_ka_peserta', '(`peserta_id`)'],
+            ['ppg_absensi', 'idx_ppg_abs_tgl_status', '(`tanggal`, `status_kehadiran`)'],
+        ];
+        foreach ($extraIndexes as $ix) {
+            $chkIdx = $this->conn->query("SHOW INDEX FROM `{$ix[0]}` WHERE Key_name = '{$ix[1]}'");
+            if ($chkIdx && $chkIdx->num_rows === 0) {
+                @$this->conn->query("ALTER TABLE `{$ix[0]}` ADD INDEX `{$ix[1]}` {$ix[2]}");
+            }
+        }
+
+        // Simpan penanda versi skema agar request berikutnya tidak menjalankan ulang 40+ DDL
+        @file_put_contents($cacheFile, self::SCHEMA_VERSION);
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            $_SESSION['ppg_schema_ver'] = self::SCHEMA_VERSION;
+        }
+        return true;
     }
 
     public static function validJenjangList($includeSemua = false) {
@@ -2098,6 +2131,143 @@ class PpgModel {
     }
 
     // ==================== BERANDA: REKAP PER KELAS & EWS ML ====================
+
+    public function getAnalisisKehadiranBulanan($months = 6) {
+        $months = in_array((int)$months, [6, 12], true) ? (int)$months : 6;
+        $bulanIndo = [
+            1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr',
+            5 => 'Mei', 6 => 'Jun', 7 => 'Jul', 8 => 'Agu',
+            9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
+        ];
+
+        $buckets = [];
+        $base = new DateTime(date('Y-m-01'));
+        $base->modify('-' . ($months - 1) . ' months');
+        $startDate = $base->format('Y-m-01');
+        for ($i = 0; $i < $months; $i++) {
+            $dt = clone $base;
+            if ($i > 0) $dt->modify("+{$i} months");
+            $ym = $dt->format('Y-m');
+            $lbl = ($bulanIndo[(int)$dt->format('n')] ?? $dt->format('M')) . ' ' . $dt->format('y');
+            $buckets[$ym] = [
+                'ym' => $ym,
+                'label' => $lbl,
+                'hadir' => 0,
+                'izin' => 0,
+                'sakit' => 0,
+                'alfa' => 0,
+                'total' => 0,
+                'persen_hadir' => 0.0,
+                'persen_alfa' => 0.0,
+            ];
+        }
+
+        // 1. Presensi Harian (ppg_absensi)
+        $stmt1 = $this->conn->prepare(
+            "SELECT DATE_FORMAT(tanggal, '%Y-%m') AS ym,
+                    SUM(CASE WHEN status_kehadiran = 'hadir' THEN 1 ELSE 0 END) AS hadir,
+                    SUM(CASE WHEN status_kehadiran = 'izin' THEN 1 ELSE 0 END) AS izin,
+                    SUM(CASE WHEN status_kehadiran = 'sakit' THEN 1 ELSE 0 END) AS sakit,
+                    SUM(CASE WHEN status_kehadiran = 'alfa' THEN 1 ELSE 0 END) AS alfa
+             FROM ppg_absensi
+             WHERE tanggal >= ?
+             GROUP BY DATE_FORMAT(tanggal, '%Y-%m')"
+        );
+        if ($stmt1) {
+            $stmt1->bind_param("s", $startDate);
+            $stmt1->execute();
+            $res1 = $stmt1->get_result();
+            while ($r = $res1->fetch_assoc()) {
+                $ym = $r['ym'] ?? '';
+                if (isset($buckets[$ym])) {
+                    $buckets[$ym]['hadir'] += (int)$r['hadir'];
+                    $buckets[$ym]['izin'] += (int)$r['izin'];
+                    $buckets[$ym]['sakit'] += (int)$r['sakit'];
+                    $buckets[$ym]['alfa'] += (int)$r['alfa'];
+                }
+            }
+        }
+
+        // 2. Rekap Mingguan (ppg_absensi_mingguan)
+        $stmt2 = $this->conn->prepare(
+            "SELECT DATE_FORMAT(minggu_mulai, '%Y-%m') AS ym,
+                    COALESCE(SUM(jumlah_hadir), 0) AS hadir,
+                    COALESCE(SUM(jumlah_izin), 0) AS izin,
+                    COALESCE(SUM(jumlah_sakit), 0) AS sakit,
+                    COALESCE(SUM(jumlah_alfa), 0) AS alfa
+             FROM ppg_absensi_mingguan
+             WHERE minggu_mulai >= ?
+             GROUP BY DATE_FORMAT(minggu_mulai, '%Y-%m')"
+        );
+        if ($stmt2) {
+            $stmt2->bind_param("s", $startDate);
+            $stmt2->execute();
+            $res2 = $stmt2->get_result();
+            while ($r = $res2->fetch_assoc()) {
+                $ym = $r['ym'] ?? '';
+                if (isset($buckets[$ym])) {
+                    $buckets[$ym]['hadir'] += (int)$r['hadir'];
+                    $buckets[$ym]['izin'] += (int)$r['izin'];
+                    $buckets[$ym]['sakit'] += (int)$r['sakit'];
+                    $buckets[$ym]['alfa'] += (int)$r['alfa'];
+                }
+            }
+        }
+
+        $items = [];
+        $sumH = 0; $sumTot = 0;
+        $activeMonths = [];
+        foreach ($buckets as $b) {
+            $tot = $b['hadir'] + $b['izin'] + $b['sakit'] + $b['alfa'];
+            $b['total'] = $tot;
+            $b['persen_hadir'] = $tot > 0 ? round(($b['hadir'] / $tot) * 100, 1) : 0.0;
+            $b['persen_alfa'] = $tot > 0 ? round(($b['alfa'] / $tot) * 100, 1) : 0.0;
+            $sumH += $b['hadir'];
+            $sumTot += $tot;
+            if ($tot > 0) $activeMonths[] = $b;
+            $items[] = $b;
+        }
+
+        $best = null;
+        $worst = null;
+        foreach ($activeMonths as $am) {
+            if ($best === null || $am['persen_hadir'] > $best['persen_hadir']) $best = $am;
+            if ($worst === null || $am['persen_hadir'] < $worst['persen_hadir']) $worst = $am;
+        }
+
+        $trendDir = 'flat';
+        $trendText = 'Belum cukup data pembanding';
+        if (count($activeMonths) >= 2) {
+            $last = $activeMonths[count($activeMonths) - 1];
+            $prev = $activeMonths[count($activeMonths) - 2];
+            $diff = round($last['persen_hadir'] - $prev['persen_hadir'], 1);
+            if ($diff > 0.5) {
+                $trendDir = 'up';
+                $trendText = "Naik +{$diff}% ({$prev['label']} → {$last['label']})";
+            } elseif ($diff < -0.5) {
+                $trendDir = 'down';
+                $trendText = "Turun {$diff}% ({$prev['label']} → {$last['label']})";
+            } else {
+                $trendDir = 'flat';
+                $trendText = "Stabil ({$diff}% vs {$prev['label']})";
+            }
+        } elseif (count($activeMonths) === 1) {
+            $only = $activeMonths[0];
+            $trendText = "Baru tersedia data {$only['label']} ({$only['persen_hadir']}%)";
+        }
+
+        return [
+            'items' => $items,
+            'summary' => [
+                'avg_persen_hadir' => $sumTot > 0 ? round(($sumH / $sumTot) * 100, 1) : 0.0,
+                'total_catatan' => $sumTot,
+                'trend_direction' => $trendDir,
+                'trend_text' => $trendText,
+                'best_month' => $best,
+                'worst_month' => $worst,
+            ],
+        ];
+    }
 
     public function getRekapKehadiranPerKelas($days = 30) {
         $days = (int)$days;

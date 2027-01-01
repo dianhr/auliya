@@ -9,9 +9,14 @@ $periodeDays = isset($_GET['days']) ? (int)$_GET['days'] : 30;
 if (!in_array($periodeDays, [30, 60, 0], true)) {
     $periodeDays = 30;
 }
+$trendMonths = isset($_GET['months']) ? (int)$_GET['months'] : 6;
+if (!in_array($trendMonths, [6, 12], true)) {
+    $trendMonths = 6;
+}
 
 $stats = $ppg->getDashboardStats();
 $rekapKelas = $ppg->getRekapKehadiranPerKelas($periodeDays);
+$analisisBulanan = $ppg->getAnalisisKehadiranBulanan($trendMonths);
 $ewsData = $ppg->getEwsAbsensiMlData(60);
 $ewsItems = $ewsData['items'] ?? [];
 $ewsSummary = $ewsData['summary'] ?? ['khusus' => 0, 'waspada' => 0, 'aman' => 0, 'synced_bk' => 0];
@@ -82,6 +87,7 @@ $exportBerandaPayload = [
             'persen_hadir' => (float)$rk['persen_hadir'],
         ];
     }, $rekapKelas),
+    'analisis_bulanan' => $analisisBulanan['items'] ?? [],
     'aws_items' => array_map(function($ew) {
         return [
             'nama_lengkap' => $ew['nama_lengkap'],
@@ -310,6 +316,75 @@ $exportBerandaPayload = [
                 </div>
             <?php endif; ?>
         </div>
+    </div>
+</div>
+
+<!-- CARD ANALISIS KEHADIRAN PER BULAN (GRAFIK TREN) -->
+<?php
+$abItems = $analisisBulanan['items'] ?? [];
+$abSum = $analisisBulanan['summary'] ?? [];
+$abTrendDir = $abSum['trend_direction'] ?? 'flat';
+$abTrendBadge = $abTrendDir === 'up'
+    ? 'bg-success bg-opacity-10 text-success border-success-subtle'
+    : ($abTrendDir === 'down' ? 'bg-danger bg-opacity-10 text-danger border-danger-subtle' : 'bg-secondary bg-opacity-10 text-secondary border-secondary-subtle');
+$abTrendIcon = $abTrendDir === 'up' ? 'fa-arrow-trend-up' : ($abTrendDir === 'down' ? 'fa-arrow-trend-down' : 'fa-minus');
+?>
+<div class="card card-clean p-3 p-md-4 mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h6 class="fw-bold mb-0"><i class="fas fa-chart-line text-success me-2"></i>Analisis Kehadiran per Bulan (Grafik Tren)</h6>
+            <small class="text-muted">Kombinasi grafik batang (Hadir, Izin, Sakit, Alfa) &amp; garis tren % Kehadiran (Harian + Rekap Mingguan)</small>
+        </div>
+        <form method="get" data-spa-filter class="d-flex align-items-center gap-1 d-print-none">
+            <input type="hidden" name="page" value="dashboard">
+            <input type="hidden" name="days" value="<?= (int)$periodeDays ?>">
+            <select name="months" class="form-select form-select-sm" style="width: auto;" onchange="this.form.requestSubmit ? this.form.requestSubmit() : this.form.dispatchEvent(new Event('submit',{cancelable:true,bubbles:true}))">
+                <option value="6" <?= $trendMonths === 6 ? 'selected' : '' ?>>6 Bulan Terakhir</option>
+                <option value="12" <?= $trendMonths === 12 ? 'selected' : '' ?>>12 Bulan Terakhir</option>
+            </select>
+        </form>
+    </div>
+
+    <!-- Ringkasan Hasil Analisis Otomatis -->
+    <div class="row g-2 mb-3">
+        <div class="col-md-4">
+            <div class="p-2 px-3 rounded-3 border bg-light h-100">
+                <div class="text-muted" style="font-size: 11px;">Rata-rata Kehadiran (<?= $trendMonths ?> Bulan)</div>
+                <div class="d-flex align-items-baseline gap-2">
+                    <span class="fs-5 fw-bold text-success"><?= (float)($abSum['avg_persen_hadir'] ?? 0) ?>%</span>
+                    <span class="small text-muted"><?= number_format((int)($abSum['total_catatan'] ?? 0)) ?> catatan</span>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="p-2 px-3 rounded-3 border bg-light h-100">
+                <div class="text-muted" style="font-size: 11px;">Tren Bulan Terakhir</div>
+                <div class="mt-1">
+                    <span class="badge border <?= $abTrendBadge ?> px-2 py-1">
+                        <i class="fas <?= $abTrendIcon ?> me-1"></i><?= $ppg->escape($abSum['trend_text'] ?? 'Belum cukup data') ?>
+                    </span>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="p-2 px-3 rounded-3 border bg-light h-100">
+                <div class="text-muted" style="font-size: 11px;">Perbandingan Bulan</div>
+                <div class="small mt-1 lh-sm">
+                    <?php if (!empty($abSum['best_month'])): ?>
+                        <span class="text-success fw-semibold"><i class="fas fa-arrow-up me-1"></i>Tertinggi:</span> <?= $ppg->escape($abSum['best_month']['label']) ?> (<?= $abSum['best_month']['persen_hadir'] ?>%)<br>
+                        <span class="text-danger fw-semibold"><i class="fas fa-arrow-down me-1"></i>Terendah:</span> <?= $ppg->escape($abSum['worst_month']['label']) ?> (<?= $abSum['worst_month']['persen_hadir'] ?>%)
+                    <?php else: ?>
+                        <span class="text-muted">Belum ada catatan absensi pada periode ini</span>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Grafik Chart.js Combo (Stacked Bar + Line % Kehadiran) -->
+    <div class="position-relative" style="height: 290px;">
+        <canvas id="berandaKehadiranBulananChart"></canvas>
+        <script type="application/json" id="berandaKehadiranBulananData"><?= json_encode($abItems, JSON_UNESCAPED_UNICODE) ?></script>
     </div>
 </div>
 
