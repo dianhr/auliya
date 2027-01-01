@@ -254,7 +254,8 @@ HTML;
 }
 
 function ppgRenderFooterScripts($enableSpa = false) {
-    $spaTag = $enableSpa ? "\n<script src=\"ppg/assets/ppg-spa.js\"></script>" : '';
+    $spaVer = @filemtime(dirname(__DIR__) . DIRECTORY_SEPARATOR . 'ppg' . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'ppg-spa.js') ?: time();
+    $spaTag = $enableSpa ? "\n<script src=\"ppg/assets/ppg-spa.js?v={$spaVer}\"></script>" : '';
     echo <<<'HTML'
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
 <script>

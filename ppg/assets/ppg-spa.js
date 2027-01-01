@@ -21,6 +21,39 @@
         viewEl.style.opacity = active ? '0.6' : '1';
     }
 
+    function showBigSuccessNotice(title, subtitle) {
+        const old = document.getElementById('ppgBigSuccessOverlay');
+        if (old) old.remove();
+
+        const overlay = document.createElement('div');
+        overlay.id = 'ppgBigSuccessOverlay';
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:2200;background:rgba(7,41,30,0.48);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:20px;animation:fadeIn .2s ease;';
+        overlay.innerHTML = `
+            <div style="width:100%;max-width:380px;background:#fdfcf8;border-radius:22px;border:2px solid #d4a017;box-shadow:0 20px 50px rgba(7,41,30,0.35);padding:26px 22px;text-align:center;">
+                <div style="width:64px;height:64px;margin:0 auto 14px;border-radius:50%;background:linear-gradient(135deg,#0f4c3a,#166534);border:3px solid #facc15;display:flex;align-items:center;justify-content:center;color:#fef08a;font-size:28px;box-shadow:0 8px 20px rgba(15,76,58,0.28);">
+                    <i class="fas fa-check"></i>
+                </div>
+                <div style="font-size:21px;font-weight:800;color:#0f4c3a;line-height:1.25;margin-bottom:8px;"></div>
+                <div class="small text-muted mb-3" style="font-size:13.5px;line-height:1.45;"></div>
+                <button type="button" class="btn btn-sm px-4 py-2 fw-bold rounded-pill" style="background:linear-gradient(135deg,#0f4c3a,#166534);color:#fef9c3;border:1px solid #d4a017;">
+                    Aamiin · Tutup
+                </button>
+            </div>
+        `;
+        const box = overlay.firstElementChild;
+        box.children[1].textContent = title || 'Alhamdulillah, Mugi Lancar Barokah';
+        box.children[2].textContent = subtitle || 'Data berhasil disimpan.';
+
+        const closeOverlay = () => {
+            if (overlay.parentNode) overlay.remove();
+        };
+        overlay.addEventListener('click', (ev) => {
+            if (ev.target === overlay || ev.target.closest('button')) closeOverlay();
+        });
+        document.body.appendChild(overlay);
+        setTimeout(closeOverlay, 3500);
+    }
+
     function showToast(message, isSuccess = true) {
         let wrap = document.getElementById('ppgToastContainer');
         if (!wrap) {
@@ -177,7 +210,11 @@
                 window.location.href = json.redirect;
                 return;
             }
-            showToast(json.message || (json.success ? 'Berhasil disimpan.' : 'Gagal menyimpan.'), !!json.success);
+            if (json.success && json.celebrate_title) {
+                showBigSuccessNotice(json.celebrate_title, json.celebrate_subtitle || json.message);
+            } else {
+                showToast(json.message || (json.success ? 'Berhasil disimpan.' : 'Gagal menyimpan.'), !!json.success);
+            }
             if (json.success) {
                 closeOpenModals();
                 const nextQuery = json.reload_query !== undefined ? json.reload_query : window.location.search;

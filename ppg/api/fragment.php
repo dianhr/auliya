@@ -96,6 +96,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $tglR = urlencode($_POST['tanggal'] ?? date('Y-m-d'));
         $jR = urlencode($_POST['filter_jenjang'] ?? '');
         $kR = (int)($_POST['filter_jadwal_id'] ?? 0);
+        if (!empty($res['success'])) {
+            $res['celebrate_title'] = 'Alhamdulillah, Mugi Lancar Barokah';
+            $res['celebrate_subtitle'] = $res['message'] ?? 'Absensi santri berhasil disimpan.';
+        }
         if ($portal === 'pengajar') {
             $res['reload_query'] = "page=absensi&tanggal={$tglR}&jadwal_id={$kR}";
         } else {
