@@ -1,0 +1,17 @@
+# Jangan pernah upload kredensial database & data upload santri ke GitHub!
+config/database.php
+.env
+*.log
+*.sql
+*.bak
+
+# Folder upload foto/dokumen
+uploads/*
+!uploads/index.php
+!uploads/.htaccess
+
+# File sementara / OS
+temp_*.php
+debug_*.php
+.DS_Store
+Thumbs.db

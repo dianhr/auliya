@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0d5c63">
+    <title>Offline - Pengajian PPG Auliya</title>
+    <style>
+        body {
+            font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+            background: #f4f7f8;
+            color: #1f2937;
+            min-height: 100vh;
+            margin: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .card {
+            background: #ffffff;
+            max-width: 380px;
+            width: 100%;
+            border-radius: 16px;
+            padding: 28px 24px;
+            text-align: center;
+            box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+        }
+        .icon {
+            font-size: 42px;
+            margin-bottom: 12px;
+        }
+        h1 {
+            font-size: 20px;
+            margin: 0 0 8px;
+            color: #0d5c63;
+        }
+        p {
+            font-size: 14px;
+            color: #6b7280;
+            margin: 0 0 20px;
+            line-height: 1.5;
+        }
+        button {
+            background: #0d5c63;
+            color: #fff;
+            border: none;
+            border-radius: 10px;
+            padding: 12px 20px;
+            font-size: 15px;
+            font-weight: 600;
+            width: 100%;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <div class="icon">📶</div>
+        <h1>Tidak Ada Koneksi Internet</h1>
+        <p>Dashboard Pengajian PPG membutuhkan koneksi internet untuk memuat dan menyimpan data terbaru.</p>
+        <button onclick="window.location.href='ppg.php'">Coba Muat Ulang</button>
+    </div>
+</body>
+</html>

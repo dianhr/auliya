@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0f4c3a">
+    <title>Dokumentasi Lengkap AWS (Alert Warning System) Machine Learning — PPG Auliya</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
+    <style>
+        :root {
+            --jabar-dark: #07291e;
+            --jabar-green: #0f4c3a;
+            --jabar-green-mid: #166534;
+            --jabar-gold: #d4a017;
+            --jabar-gold-light: #fef08a;
+            --jabar-cream: #f6f4ec;
+        }
+        body {
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background-color: var(--jabar-cream);
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Cg fill='none' stroke='%230f4c3a' stroke-opacity='0.045' stroke-width='1'%3E%3Cpolygon points='48,8 58,30 82,30 63,44 70,68 48,54 26,68 33,44 14,30 38,30'/%3E%3Ccircle cx='48' cy='48' r='22'/%3E%3C/g%3E%3C/svg%3E");
+            color: #1f2937;
+            line-height: 1.65;
+        }
+        .doc-hero {
+            background: linear-gradient(145deg, #07291e 0%, #0f4c3a 52%, #166534 100%);
+            color: #ffffff;
+            border-bottom: 4px solid var(--jabar-gold);
+            position: relative;
+            overflow: hidden;
+            padding: 36px 0 46px;
+        }
+        .doc-hero::after {
+            content: "";
+            position: absolute;
+            bottom: -6px;
+            left: 0;
+            right: 0;
+            height: 95px;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 120' preserveAspectRatio='none'%3E%3Cpath d='M0,120 L0,92 L42,92 L42,74 Q58,52 74,74 L74,92 L125,92 L125,68 C125,35 170,18 190,4 C210,18 255,35 255,68 L255,92 L292,92 L292,50 L300,32 L308,50 L308,92 L345,92 L345,68 C345,35 390,18 410,4 C430,18 475,35 475,68 L475,92 L526,92 L526,74 Q542,52 558,74 L558,92 L600,92 L600,120 Z' fill='%23facc15' fill-opacity='0.11'/%3E%3C/svg%3E");
+            background-size: cover;
+            background-repeat: no-repeat;
+            pointer-events: none;
+        }
+        .doc-hero > .container { position: relative; z-index: 2; }
+        .doc-card {
+            background: #ffffff;
+            border: 1px solid rgba(15, 76, 58, 0.12);
+            border-top: 3px solid var(--jabar-green);
+            border-radius: 18px;
+            box-shadow: 0 6px 22px rgba(15, 76, 58, 0.06);
+            padding: 24px;
+            margin-bottom: 22px;
+        }
+        .doc-section-title {
+            color: var(--jabar-green);
+            font-weight: 800;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 14px;
+        }
+        .doc-section-num {
+            width: 32px;
+            height: 32px;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #0f4c3a, #166534);
+            color: #fef08a;
+            border: 1px solid var(--jabar-gold);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            flex-shrink: 0;
+        }
+        .flow-step {
+            background: #f8faf9;
+            border: 1px solid rgba(15, 76, 58, 0.15);
+            border-radius: 14px;
+            padding: 14px 12px;
+            text-align: center;
+            height: 100%;
+        }
+        .flow-step-icon {
+            width: 42px;
+            height: 42px;
+            border-radius: 12px;
+            background: rgba(15, 76, 58, 0.1);
+            color: var(--jabar-green);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 17px;
+            margin-bottom: 8px;
+        }
+        .formula-box {
+            background: #0a2e23;
+            color: #fef9c3;
+            border-radius: 14px;
+            padding: 16px 18px;
+            border-left: 4px solid var(--jabar-gold);
+            font-family: Consolas, 'Courier New', monospace;
+            font-size: 13.5px;
+            overflow-x: auto;
+        }
+        .cat-card {
+            border-radius: 14px;
+            padding: 16px;
+            height: 100%;
+            border: 1px solid;
+        }
+        .cat-khusus { background: #fef2f2; border-color: #fecaca; }
+        .cat-waspada { background: #fffbeb; border-color: #fde68a; }
+        .cat-aman { background: #ecfdf5; border-color: #a7f3d0; }
+        .pw-pill {
+            display: inline-block;
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 600;
+            background: rgba(250, 204, 21, 0.18);
+            border: 1px solid rgba(250, 204, 21, 0.45);
+            color: #fef9c3;
+        }
+        @media print {
+            body { background: #ffffff !important; background-image: none !important; }
+            .no-print { display: none !important; }
+            .doc-card { box-shadow: none !important; break-inside: avoid; }
+        }
+    </style>
+</head>
+<body>
+
+<!-- Hero Header -->
+<header class="doc-hero">
+    <div class="container" style="max-width: 980px;">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 no-print">
+            <a href="javascript:window.history.length > 1 ? window.history.back() : (window.location.href='ppg_admin.php')" class="btn btn-sm btn-outline-light rounded-pill px-3">
+                <i class="fas fa-arrow-left me-1"></i> Kembali ke Dashboard
+            </a>
+            <button type="button" class="btn btn-sm btn-warning fw-semibold rounded-pill px-3" onclick="window.print()">
+                <i class="fas fa-print me-1"></i> Cetak / Simpan PDF
+            </button>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center gap-3">
+            <img src="config/auliya.jpeg" alt="Logo Auliya" width="62" height="62" class="rounded-circle bg-white p-1 border border-2 border-warning" style="object-fit: contain;">
+            <div>
+                <div class="small fw-semibold mb-1" style="color: #fef08a;">
+                    <i class="fas fa-mosque me-1"></i> Pondok Pesantren Pendidikan Remaja Auliya · Gapura Panca Waluya
+                </div>
+                <h2 class="fw-bold mb-1">AWS (Alert Warning System) — Machine Learning</h2>
+                <p class="mb-2 opacity-75 small">Panduan Teknis &amp; Operasional Sistem Peringatan Dini Prediksi Absensi Santri PPG</p>
+                <div class="d-flex flex-wrap gap-1">
+                    <span class="pw-pill">Auto-Learning Logistic Regression</span>
+                    <span class="pw-pill">Prescriptive Solusi</span>
+                    <span class="pw-pill">Integrasi Otomatis Portal BP/BK</span>
+                    <span class="pw-pill">Auto-Retrain Minggu 21:00 WIB</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main class="container py-4" style="max-width: 980px;">
+
+    <!-- Ringkasan & Alur Kerja -->
+    <section class="doc-card">
+        <h5 class="doc-section-title"><span class="doc-section-num">1</span>Ringkasan &amp; Alur Kerja Sistem</h5>
+        <p class="small text-muted mb-3">
+            <strong>AWS (Alert Warning System) Machine Learning</strong> adalah modul kecerdasan buatan yang berjalan langsung di server aplikasi PPG (PHP + MySQL tanpa ketergantungan server Python eksternal). Sistem ini menganalisis riwayat kehadiran santri selama 60 hari terakhir, melatih ulang bobot prediksinya secara mandiri, memetakan santri berisiko, menyusun rekomendasi solusi, serta meneruskan kasus prioritas secara otomatis ke <strong>Portal BP/BK</strong>.
+        </p>
+
+        <div class="row g-2">
+            <div class="col-6 col-md">
+                <div class="flow-step">
+                    <div class="flow-step-icon"><i class="fas fa-clipboard-check"></i></div>
+                    <div class="fw-bold small mb-1">1. Data Absensi</div>
+                    <div class="text-muted" style="font-size: 11.5px;">Rekam kehadiran harian (H/I/S/A) dari Portal Pengajar.</div>
+                </div>
+            </div>
+            <div class="col-6 col-md">
+                <div class="flow-step">
+                    <div class="flow-step-icon"><i class="fas fa-sliders"></i></div>
+                    <div class="fw-bold small mb-1">2. Ekstraksi 5 Fitur</div>
+                    <div class="text-muted" style="font-size: 11.5px;">Hitung rasio alfa, absen, streak beruntun &amp; tren turun.</div>
+                </div>
+            </div>
+            <div class="col-6 col-md">
+                <div class="flow-step">
+                    <div class="flow-step-icon"><i class="fas fa-brain"></i></div>
+                    <div class="fw-bold small mb-1">3. Prediksi Machine Learning</div>
+                    <div class="text-muted" style="font-size: 11.5px;">Model Logistic Regression menghitung skor risiko 0–100%.</div>
+                </div>
+            </div>
+            <div class="col-6 col-md">
+                <div class="flow-step">
+                    <div class="flow-step-icon"><i class="fas fa-lightbulb"></i></div>
+                    <div class="fw-bold small mb-1">4. Prediksi Solusi</div>
+                    <div class="text-muted" style="font-size: 11.5px;">Saran tindak lanjut adaptif sesuai pola &amp; jenjang usia.</div>
+                </div>
+            </div>
+            <div class="col-12 col-md">
+                <div class="flow-step">
+                    <div class="flow-step-icon"><i class="fas fa-hand-holding-heart"></i></div>
+                    <div class="fw-bold small mb-1">5. Eskalasi BP/BK</div>
+                    <div class="text-muted" style="font-size: 11.5px;">Kategori Khusus otomatis masuk Dashboard BK &amp; bisa dibalas ke Pengajar.</div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Algoritma & Auto-Learning -->
+    <section class="doc-card">
+        <h5 class="doc-section-title"><span class="doc-section-num">2</span>Algoritma &amp; Mekanisme Auto-Learning</h5>
+        <div class="row g-3 align-items-center mb-3">
+            <div class="col-lg-6">
+                <p class="small mb-2">
+                    Model menggunakan <strong>Logistic Regression (Fungsi Sigmoid)</strong> yang dilatih secara otomatis dengan metode <strong>Batch Gradient Descent (250 epoch)</strong> dan <strong>L2 Regularization</strong> terhadap bobot prior agar tetap stabil meskipun jumlah data masih bertumbuh.
+                </p>
+                <ul class="small text-muted ps-3 mb-0">
+                    <li><strong>Temporal Sliding Window (Auto-Labeling):</strong> Mengambil jendela riwayat absensi sesi <code>0..t-1</code> untuk memprediksi apakah pada sesi berikutnya (<code>t</code>) santri berisiko <em>alfa</em>.</li>
+                    <li><strong>Feedback Nyata Portal BP/BK (Bobot 2×):</strong> Santri yang benar-benar dikonfirmasi bermasalah kehadiran oleh Pengajar/BK pada <code>ppg_bk_catatan</code> dijadikan data latih positif berbobot ganda.</li>
+                    <li><strong>Transisi Cold-Start → Auto-Learned:</strong> Saat sampel latih &lt; 12, sistem memakai bobot awal yang aman (<em>Cold-Start</em>). Saat sampel ≥ 12 dan memiliki variasi kasus, sistem beralih otomatis ke mode <strong>Auto-Learned Aktif</strong> dan menyimpan bobot serta akurasinya di tabel <code>ppg_ews_model_weights</code>.</li>
+                </ul>
+            </div>
+            <div class="col-lg-6">
+                <div class="formula-box">
+                    <div class="text-warning fw-bold mb-1">// Persamaan Skor Risiko AWS Machine Learning</div>
+                    <div>z = bias + w₁·x₁ + w₂·x₂ + w₃·x₃ + w₄·x₄ + w₅·x₅</div>
+                    <div class="mt-2">P(Risiko) = 1 / (1 + e<sup>-z</sup>) × 100%</div>
+                    <hr style="border-color: rgba(250,204,21,0.3);">
+                    <div style="font-size: 12px; color: #bbf7d0;">
+                        Update Bobot (Gradient Descent + L2):<br>
+                        wⱼ ← wⱼ − η · [ (1/m) Σ (ŷ − y)·xⱼ + λ·(wⱼ − wⱼ,prior) ]<br>
+                        η = 0.25 · λ = 0.03 · epochs = 250
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 5 Fitur Analisis -->
+    <section class="doc-card">
+        <h5 class="doc-section-title"><span class="doc-section-num">3</span>5 Fitur Perilaku Kehadiran yang Dianalisis</h5>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle small mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Kode</th>
+                        <th>Nama Fitur</th>
+                        <th>Cara Perhitungan (Rentang 60 Hari Terakhir)</th>
+                        <th>Bobot Awal (Prior)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><code>x₁</code></td>
+                        <td class="fw-semibold">Rasio Alfa</td>
+                        <td>Jumlah <code>alfa</code> dibagi total sesi absensi santri (skala 0–1).</td>
+                        <td><span class="badge bg-success bg-opacity-10 text-success border">3.80</span></td>
+                    </tr>
+                    <tr>
+                        <td><code>x₂</code></td>
+                        <td class="fw-semibold">Rasio Absen Tertimbang</td>
+                        <td><code>(alfa + 0.35 × (izin + sakit)) / total_sesi</code> — alfa berbobot penuh, izin/sakit berbobot ringan.</td>
+                        <td><span class="badge bg-success bg-opacity-10 text-success border">2.00</span></td>
+                    </tr>
+                    <tr>
+                        <td><code>x₃</code></td>
+                        <td class="fw-semibold">Alfa Beruntun (Alfa Streak)</td>
+                        <td>Jumlah <code>alfa</code> berturut-turut di sesi terakhir, dinormalisasi <code>min(streak, 4) / 4</code>.</td>
+                        <td><span class="badge bg-success bg-opacity-10 text-success border">3.40</span></td>
+                    </tr>
+                    <tr>
+                        <td><code>x₄</code></td>
+                        <td class="fw-semibold">Tidak Hadir Beruntun</td>
+                        <td>Jumlah ketidakhadiran (alfa/izin/sakit) berturut-turut terakhir, dinormalisasi <code>min(streak, 4) / 4</code>.</td>
+                        <td><span class="badge bg-success bg-opacity-10 text-success border">1.40</span></td>
+                    </tr>
+                    <tr>
+                        <td><code>x₅</code></td>
+                        <td class="fw-semibold">Penurunan Tren Kehadiran</td>
+                        <td>Selisih tingkat kehadiran paruh awal vs paruh akhir sesi (mendeteksi penurunan semangat lebih dini).</td>
+                        <td><span class="badge bg-success bg-opacity-10 text-success border">1.60</span></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- Klasifikasi & Eskalasi Otomatis -->
+    <section class="doc-card">
+        <h5 class="doc-section-title"><span class="doc-section-num">4</span>Klasifikasi Kategori Risiko &amp; Eskalasi Otomatis ke BP/BK</h5>
+        <div class="row g-3">
+            <div class="col-md-4">
+                <div class="cat-card cat-khusus">
+                    <div class="d-flex align-items-center justify-content-between mb-2">
+                        <span class="badge bg-danger"><i class="fas fa-bell me-1"></i>Kategori Khusus</span>
+                        <strong class="text-danger small">Prioritas Tinggi</strong>
+                    </div>
+                    <p class="small mb-2"><strong>Kriteria:</strong> Skor Risiko Machine Learning <strong>≥ 65%</strong>, atau <strong>≥ 2× alfa berturut-turut</strong>, atau <strong>≥ 3× alfa</strong> dalam 60 hari terakhir.</p>
+                    <div class="small text-danger fw-semibold">
+                        <i class="fas fa-robot me-1"></i>Otomatis tercatat ke Dashboard BP/BK (anti-duplikat) lengkap dengan tombol WhatsApp Orang Tua &amp; Rekomendasi Solusi.
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="cat-card cat-waspada">
+                    <div class="d-flex align-items-center justify-content-between mb-2">
+                        <span class="badge bg-warning text-dark"><i class="fas fa-eye me-1"></i>Waspada</span>
+                        <strong class="text-warning-emphasis small">Perlu Pantauan</strong>
+                    </div>
+                    <p class="small mb-2"><strong>Kriteria:</strong> Skor Risiko Machine Learning <strong>40% – 64%</strong>, atau <strong>≥ 2× alfa</strong>, atau <strong>tren kehadiran turun ≥ 30%</strong>.</p>
+                    <div class="small text-muted">
+                        Tampil di Beranda Admin dengan tombol cepat <strong>Kirim ke BK</strong> apabila pengurus ingin melakukan tindak lanjut lebih awal.
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="cat-card cat-aman">
+                    <div class="d-flex align-items-center justify-content-between mb-2">
+                        <span class="badge bg-success"><i class="fas fa-shield-check me-1"></i>Aman</span>
+                        <strong class="text-success small">Kondusif</strong>
+                    </div>
+                    <p class="small mb-2"><strong>Kriteria:</strong> Skor Risiko Machine Learning <strong>&lt; 40%</strong> dan tidak memiliki pola alfa beruntun atau penurunan tren tajam.</p>
+                    <div class="small text-muted">
+                        Santri berada dalam kondisi kehadiran yang baik dan stabil; tetap dipantau otomatis pada setiap sesi absensi berikutnya.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Prediksi Solusi Prescriptive -->
+    <section class="doc-card">
+        <h5 class="doc-section-title"><span class="doc-section-num">5</span>Mesin Prediksi Solusi (Prescriptive Analytics)</h5>
+        <p class="small text-muted mb-3">
+            Selain mendeteksi risiko, AWS Machine Learning juga menyusun <strong>Rekomendasi Solusi</strong> secara otomatis berdasarkan kombinasi <em>pola ketidakhadiran</em> dan <em>jenjang usia santri</em>, berlandaskan nilai <strong>Silih Asah, Silih Asih, Silih Asuh</strong>:
+        </p>
+        <div class="table-responsive">
+            <table class="table table-bordered align-middle small mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th style="width: 28%;">Pola &amp; Jenjang Santri</th>
+                        <th>Prediksi Solusi / Rekomendasi Otomatis</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="fw-semibold">Alfa Beruntun (≥ 2×) / Alfa ≥ 3×<br><span class="badge bg-info bg-opacity-10 text-dark border fw-normal">PAUD &amp; SD Kelas 1–6</span></td>
+                        <td>Menghubungi orang tua/wali via WhatsApp untuk mengecek kendala antar-jemput atau kesehatan anak, serta melakukan pendekatan persuasif.</td>
+                    </tr>
+                    <tr>
+                        <td class="fw-semibold">Alfa Beruntun (≥ 2×) / Alfa ≥ 3×<br><span class="badge bg-success bg-opacity-10 text-success border fw-normal">SMP, SMA, Remaja &amp; Pra-Nikah</span></td>
+                        <td>Menjadwalkan konseling personal (<em>pendekatan Silih Asih</em>) untuk menggali kendala kehadiran, motivasi mengaji, dan lingkungan pergaulan.</td>
+                    </tr>
+                    <tr>
+                        <td class="fw-semibold">Penurunan Tren Kehadiran ≥ 25%</td>
+                        <td>Koordinasi dengan pengajar kelas untuk evaluasi metode belajar/kesesuaian jadwal serta memberikan pendampingan materi ringan.</td>
+                    </tr>
+                    <tr>
+                        <td class="fw-semibold">Dominan Sakit / Izin (≥ 2×)</td>
+                        <td>Konfirmasi kondisi kesehatan atau kesibukan sekolah/kerja santri, serta memberikan ringkasan materi/halaman kitab yang tertinggal.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- Jadwal Auto-Retrain & Pelaporan -->
+    <section class="doc-card mb-4">
+        <h5 class="doc-section-title"><span class="doc-section-num">6</span>Jadwal Auto-Retrain &amp; Pelaporan</h5>
+        <div class="row g-3 small">
+            <div class="col-md-6">
+                <div class="p-3 rounded-3 border bg-light h-100">
+                    <div class="fw-bold text-success mb-1"><i class="far fa-clock me-1"></i>Auto-Latih Ulang Setiap Minggu 21:00 WIB</div>
+                    <ul class="mb-0 ps-3 text-muted">
+                        <li><strong>Otomatis di Aplikasi:</strong> Sistem mengecek jadwal Minggu 21:00 WIB terakhir (zona waktu <code>Asia/Jakarta</code>) dan melatih ulang otomatis saat dashboard diakses.</li>
+                        <li><strong>Cron Job Server:</strong> Didukung endpoint <code>ppg_cron_ml.php</code> untuk eksekusi tepat waktu di cPanel Cron (<code>0 14 * * 0</code> untuk server UTC = Minggu 21:00 WIB).</li>
+                        <li><strong>Manual Kapan Saja:</strong> Admin dapat menekan tombol <em>Latih Ulang Model Machine Learning</em> di Beranda Admin kapan pun diperlukan.</li>
+                    </ul>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="p-3 rounded-3 border bg-light h-100">
+                    <div class="fw-bold text-success mb-1"><i class="fas fa-file-export me-1"></i>Export Excel, Cetak F4 &amp; Komunikasi 2 Arah</div>
+                    <ul class="mb-0 ps-3 text-muted">
+                        <li><strong>Export Excel (.xlsx):</strong> Seluruh data kehadiran per kelas, skor risiko AWS Machine Learning, rekomendasi solusi, dan status model dapat diunduh menjadi 3 sheet Excel via SheetJS CDN.</li>
+                        <li><strong>Cetak Resmi F4:</strong> Format cetak khusus kertas Folio/F4 (<code>215mm × 330mm</code>) lengkap dengan kop resmi &amp; tanda tangan pengurus.</li>
+                        <li><strong>Balasan BK → Pengajar:</strong> Petugas BK dapat membalas arahan langsung ke Dashboard Pengajar kelas santri terkait.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <footer class="text-center text-muted small pb-3">
+        Pondok Pesantren Pendidikan Remaja Auliya · Gapura Panca Waluya Jawa Barat (Cageur · Bageur · Bener · Pinter · Singer)
+    </footer>
+</main>
+</body>
+</html>

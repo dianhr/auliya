@@ -1,0 +1,14 @@
+{
+  "version": "2.5.0",
+  "release_name": "Gapura Panca Waluya & AWS Machine Learning",
+  "release_date": "2027-01-01",
+  "changelog": [
+    "Tema Pondok Pesantren Pendidikan Remaja & Gapura Panca Waluya di seluruh portal",
+    "AWS (Alert Warning System) Machine Learning Auto-Learning + Prediksi Solusi + Auto-Retrain Minggu 21:00 WIB",
+    "Ceklis Capaian Materi Per Halaman (Grid + Deteksi Halaman Bolong)",
+    "Kamera HP + AI Optimasi Cahaya & Resize Foto Peserta",
+    "Template & Import/Export Excel (SheetJS CDN) + Cetak F4",
+    "Notifikasi WA Ortu dengan Edit Template di Portal BP/BK & Balasan BK ke Pengajar",
+    "Hardening Keamanan (.htaccess, 403 index guards, session & upload validation)"
+  ]
+}

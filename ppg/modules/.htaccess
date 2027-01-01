@@ -1,0 +1,9 @@
+# Blokir semua akses HTTP langsung ke modul partial PPG (hanya boleh di-include dari PHP)
+Options -Indexes
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Order Allow,Deny
+    Deny from all
+</IfModule>
