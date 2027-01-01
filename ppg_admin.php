@@ -1492,6 +1492,7 @@ function resetMateriForm() {
     document.getElementById('m_jumlah_halaman').value = 100;
     document.getElementById('m_keterangan').value = '';
     document.getElementById('m_aktif').checked = true;
+    toggleInlineMateriKategori(false);
 }
 function editMateri(m) {
     document.getElementById('materiModalTitle').textContent = 'Edit Materi / Kitab Hadits';
