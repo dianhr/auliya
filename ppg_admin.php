@@ -32,12 +32,14 @@ $currentUser = $ppg->currentUser();
 $isAdminPpg = $ppg->isAdminPpg();
 $isScopedRole = $ppg->isScopedToOwnClasses();
 
-$allowedPages = ['dashboard', 'users', 'setting_ppg', 'peserta', 'kurikulum', 'absensi', 'jadwal', 'mapping', 'update'];
+$allowedPages = ['dashboard', 'users', 'setting_ppg', 'peserta', 'naik_kelas', 'kurikulum', 'absensi', 'musyawaroh', 'jadwal', 'mapping', 'update'];
 $page = $_GET['page'] ?? 'dashboard';
 if (!in_array($page, $allowedPages, true)) {
     $page = 'dashboard';
 }
 $activeStep = isset($_GET['step']) ? (int)$_GET['step'] : 1;
+$musySumNav = $ppg->getMusyawarohSummary();
+$jmlUsulanPending = (int)($musySumNav['baru'] ?? 0) + (int)($musySumNav['diagendakan'] ?? 0);
 
 ppgRenderHead('Portal Admin PPG - Gapura Panca Waluya Jawa Barat', '#0f4c3a', '#157347', '#0a3628');
 ?>
@@ -320,6 +322,11 @@ ppgRenderHead('Portal Admin PPG - Gapura Panca Waluya Jawa Barat', '#0f4c3a', '#
             <i class="fas fa-children"></i><span>Data Murid PPG</span>
         </a>
     <?php endif; ?>
+    <?php if ($ppg->hasPermission('mapping') || $isAdminPpg): ?>
+        <a href="ppg_admin.php?page=naik_kelas" data-spa-link data-spa-nav="naik_kelas" class="ppg-nav-link <?= $page === 'naik_kelas' ? 'active' : '' ?>">
+            <i class="fas fa-graduation-cap"></i><span>Naik Kelas</span>
+        </a>
+    <?php endif; ?>
     <?php if ($ppg->hasPermission('absensi_input') || $ppg->hasPermission('absensi_rekap')): ?>
         <a href="ppg_admin.php?page=absensi" data-spa-link data-spa-nav="absensi" class="ppg-nav-link <?= $page === 'absensi' ? 'active' : '' ?>">
             <i class="fas fa-clipboard-check"></i><span>Rekap Absensi</span>
@@ -328,6 +335,14 @@ ppgRenderHead('Portal Admin PPG - Gapura Panca Waluya Jawa Barat', '#0f4c3a', '#
     <?php if ($ppg->hasPermission('kurikulum_rekap')): ?>
         <a href="ppg_admin.php?page=kurikulum&tab=rekap" data-spa-link data-spa-nav="kurikulum" class="ppg-nav-link <?= $page === 'kurikulum' ? 'active' : '' ?>">
             <i class="fas fa-chart-simple"></i><span>Rekap Capaian</span>
+        </a>
+    <?php endif; ?>
+    <?php if ($isAdminPpg || $ppg->hasPermission('dashboard')): ?>
+        <a href="ppg_admin.php?page=musyawaroh" data-spa-link data-spa-nav="musyawaroh" class="ppg-nav-link justify-content-between <?= $page === 'musyawaroh' ? 'active' : '' ?>">
+            <span class="d-flex align-items-center gap-2"><i class="fas fa-handshake"></i><span>Usulan Musyawaroh</span></span>
+            <?php if ($jmlUsulanPending > 0): ?>
+                <span class="badge bg-warning text-dark rounded-pill"><?= $jmlUsulanPending ?></span>
+            <?php endif; ?>
         </a>
     <?php endif; ?>
     <?php if ($ppg->hasPermission('absensi_input') || $ppg->hasPermission('kurikulum_capaian')): ?>
@@ -1487,7 +1502,77 @@ function editMateri(m) {
     document.getElementById('m_jumlah_halaman').value = m.jumlah_halaman || 1;
     document.getElementById('m_keterangan').value = m.keterangan || '';
     document.getElementById('m_aktif').checked = Number(m.aktif) === 1;
+    const katSel = document.getElementById('m_kategori');
+    if (katSel && m.kategori) {
+        if (!Array.from(katSel.options).some(o => o.value === m.kategori)) {
+            const opt = document.createElement('option');
+            opt.value = m.kategori;
+            opt.textContent = m.kategori;
+            katSel.appendChild(opt);
+        }
+        katSel.value = m.kategori;
+    }
+    toggleInlineMateriKategori(false);
     new bootstrap.Modal(document.getElementById('materiModal')).show();
+}
+function toggleInlineMateriKategori(forceState) {
+    const wrap = document.getElementById('inlineMateriKatWrap');
+    const inp = document.getElementById('inlineMateriKatInput');
+    const msg = document.getElementById('inlineMateriKatMsg');
+    if (!wrap) return;
+    const show = typeof forceState === 'boolean' ? forceState : wrap.classList.contains('d-none');
+    wrap.classList.toggle('d-none', !show);
+    if (show && inp) {
+        inp.value = '';
+        if (msg) { msg.className = 'd-block mt-1 text-muted'; msg.textContent = 'Ketik nama kategori baru lalu tekan Enter atau klik Tambah.'; }
+        setTimeout(() => inp.focus(), 50);
+    }
+}
+async function saveInlineMateriKategori() {
+    const inp = document.getElementById('inlineMateriKatInput');
+    const btn = document.getElementById('inlineMateriKatSaveBtn');
+    const msg = document.getElementById('inlineMateriKatMsg');
+    const sel = document.getElementById('m_kategori');
+    const csrf = document.getElementById('m_csrf_token');
+    if (!inp || !sel) return;
+    const nama = inp.value.trim();
+    if (!nama) {
+        if (msg) { msg.className = 'd-block mt-1 text-danger'; msg.textContent = 'Nama kategori tidak boleh kosong.'; }
+        inp.focus();
+        return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+        const fd = new FormData();
+        fd.append('add_materi_kategori', '1');
+        fd.append('csrf_token', csrf ? csrf.value : '');
+        fd.append('nama_kategori', nama);
+        const res = await fetch('ppg/api/fragment.php?portal=admin', {
+            method: 'POST',
+            body: fd,
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin'
+        });
+        const json = await res.json();
+        if (json.success && json.list && typeof json.list === 'object') {
+            sel.innerHTML = '';
+            Object.keys(json.list).forEach(k => {
+                const opt = document.createElement('option');
+                opt.value = k;
+                opt.textContent = json.list[k];
+                sel.appendChild(opt);
+            });
+            sel.value = json.nama_kategori || nama;
+            toggleInlineMateriKategori(false);
+        } else if (msg) {
+            msg.className = 'd-block mt-1 text-danger';
+            msg.textContent = json.message || 'Gagal menambahkan kategori.';
+        }
+    } catch (err) {
+        if (msg) { msg.className = 'd-block mt-1 text-danger'; msg.textContent = 'Gagal terhubung ke server.'; }
+    } finally {
+        if (btn) btn.disabled = false;
+    }
 }
 function updateProgressRow(pid, maxHal) {
     const input = document.getElementById('hal_input_' + pid);
@@ -1520,6 +1605,23 @@ function setKhatamRow(pid, maxHal) {
     if (bw) { bw.innerHTML = ''; bw.classList.add('d-none'); }
     updateProgressRow(pid, maxHal);
 }
+function toggleNaikKelasAksi() {
+    const sel = document.getElementById('nk_aksi');
+    const wrap = document.getElementById('nk_target_wrap');
+    if (sel && wrap) {
+        wrap.style.display = (sel.value === 'lulus') ? 'none' : '';
+    }
+}
+function updateNkCount() {
+    const cnt = document.querySelectorAll('.nk-checkbox:checked').length;
+    const b = document.getElementById('nkCountBadge');
+    if (b) b.textContent = cnt + ' murid dipilih';
+}
+function toggleAllNk(checked) {
+    document.querySelectorAll('.nk-checkbox').forEach(cb => { cb.checked = checked; });
+    updateNkCount();
+}
+
 let _activeEnrollJenjang = '';
 
 function openEnrollModal(cls) {
@@ -1586,6 +1688,39 @@ function filterMappingList() {
         const matchJ = (jf === '' || jen === jf);
         item.style.display = (matchQ && matchJ) ? '' : 'none';
     });
+}
+function openMusyawarohModal(u) {
+    document.getElementById('ms_id').value = u.id || 0;
+    document.getElementById('ms_judul').textContent = u.judul_usulan || '-';
+    document.getElementById('ms_meta').textContent = 'Pengusul: ' + (u.pengusul_nama || '-') + (u.nama_kelas ? ' · Kelas: ' + u.nama_kelas : '') + ' · Tanggal: ' + (u.tanggal_usulan || '-');
+    document.getElementById('ms_uraian').textContent = u.uraian_usulan || '';
+    document.getElementById('ms_status').value = u.status || 'diagendakan';
+    document.getElementById('ms_periode').value = u.periode_musyawaroh || '';
+    document.getElementById('ms_keputusan').value = u.keputusan_musyawaroh || '';
+    new bootstrap.Modal(document.getElementById('musyawarohModal')).show();
+}
+function exportMusyawarohExcel(rows) {
+    if (!Array.isArray(rows) || rows.length === 0) {
+        alert('Belum ada data usulan musyawaroh untuk diexport.');
+        return;
+    }
+    if (typeof XLSX === 'undefined') {
+        alert('Library Excel (SheetJS) belum termuat. Pastikan koneksi internet aktif lalu coba lagi.');
+        return;
+    }
+    const header = ['No', 'Tanggal', 'Periode Forum', 'Pengusul', 'Kelas', 'Kategori', 'Prioritas', 'Judul Usulan', 'Uraian Usulan', 'Saran/Solusi', 'Status', 'Keputusan Musyawaroh'];
+    const aoa = [header].concat(rows.map(r => [
+        r.no, r.tanggal, r.periode, r.pengusul, r.kelas, r.kategori, r.prioritas, r.judul, r.uraian, r.solusi, r.status, r.keputusan
+    ]));
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = [
+        { wch: 5 }, { wch: 12 }, { wch: 22 }, { wch: 20 }, { wch: 16 }, { wch: 20 },
+        { wch: 10 }, { wch: 30 }, { wch: 42 }, { wch: 30 }, { wch: 18 }, { wch: 38 }
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Usulan Musyawaroh');
+    const tgl = new Date().toISOString().slice(0, 10);
+    XLSX.writeFile(wb, 'Rekap_Usulan_Musyawaroh_PPG_' + tgl + '.xlsx');
 }
 </script>
 <?php include __DIR__ . '/views/ppg_capaian_grid_modal.php'; ?>

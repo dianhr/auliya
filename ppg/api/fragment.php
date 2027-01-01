@@ -32,9 +32,30 @@ $isScopedRole = $ppg->isScopedToOwnClasses();
 
 // ==================== HANDLE POST ACTIONS ====================
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (isset($_POST['set_active_jadwal'])) {
+        $res = $ppg->switchActiveJadwal($_POST);
+        $curPage = preg_replace('/[^a-z_]/', '', (string)($_POST['current_page'] ?? 'absensi'));
+        if ($curPage === '') $curPage = 'absensi';
+        $jid = (int)($res['jadwal_id'] ?? 0);
+        if ($curPage === 'naik_kelas') {
+            $res['reload_query'] = "page=naik_kelas" . ($jid > 0 ? "&dari_jadwal_id={$jid}" : '');
+        } else {
+            $res['reload_query'] = "page={$curPage}" . ($jid > 0 ? "&jadwal_id={$jid}" : '');
+        }
+        spaJson($res);
+    }
     if (isset($_POST['save_peserta'])) {
         $res = $ppg->savePeserta($_POST, $_FILES);
-        $res['reload_query'] = 'page=peserta';
+        if ($portal === 'pengajar') {
+            $jid = (int)($_POST['auto_enroll_jadwal_id'] ?? 0);
+            if (!empty($res['success'])) {
+                $res['celebrate_title'] = 'Alhamdulillah, Mugi Lancar Barokah';
+                $res['celebrate_subtitle'] = $res['message'] ?? 'Data murid PPG berhasil disimpan.';
+            }
+            $res['reload_query'] = 'page=peserta' . ($jid > 0 ? "&jadwal_id={$jid}" : '');
+        } else {
+            $res['reload_query'] = 'page=peserta';
+        }
         spaJson($res);
     }
     if (isset($_POST['import_peserta'])) {
@@ -65,13 +86,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (isset($_POST['save_mapping_anggota'])) {
         $res = $ppg->saveMappingAnggota($_POST);
         $jid = (int)($_POST['jadwal_id'] ?? 0);
-        $res['reload_query'] = "page=setting_ppg&step=3&jadwal_id={$jid}";
+        if ($portal === 'pengajar') {
+            if (!empty($res['success'])) {
+                $res['celebrate_title'] = 'Alhamdulillah, Mugi Lancar Barokah';
+                $res['celebrate_subtitle'] = $res['message'] ?? 'Enroll siswa ke kelas berhasil disimpan.';
+            }
+            $res['reload_query'] = "page=peserta&jadwal_id={$jid}";
+        } else {
+            $res['reload_query'] = "page=setting_ppg&step=3&jadwal_id={$jid}";
+        }
+        spaJson($res);
+    }
+    if (isset($_POST['proses_naik_kelas'])) {
+        $res = $ppg->prosesNaikKelas($_POST);
+        $did = (int)($_POST['dari_jadwal_id'] ?? 0);
+        if (!empty($res['success'])) {
+            $res['celebrate_title'] = 'Alhamdulillah, Mugi Lancar Barokah';
+            $res['celebrate_subtitle'] = $res['message'] ?? 'Kenaikan kelas berhasil diproses.';
+        }
+        $res['reload_query'] = "page=naik_kelas&dari_jadwal_id={$did}";
         spaJson($res);
     }
     if (isset($_POST['save_mapping'])) {
         $res = $ppg->saveKelasMapping($_POST);
         $jid = (int)($_POST['jadwal_id'] ?? 0);
         $res['reload_query'] = "page=setting_ppg&step=3&jadwal_id={$jid}";
+        spaJson($res);
+    }
+    if (isset($_POST['add_materi_kategori'])) {
+        $res = $ppg->addMateriKategori($_POST);
         spaJson($res);
     }
     if (isset($_POST['save_materi'])) {
@@ -151,6 +194,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $res['reload_query'] = 'page=lapor_bk';
         spaJson($res);
     }
+    if (isset($_POST['add_eskul'])) {
+        $res = $ppg->addEskulMaster($_POST);
+        spaJson($res);
+    }
+    if (isset($_POST['save_eskul_laporan'])) {
+        $res = $ppg->saveEskulLaporan($_POST);
+        if (!empty($res['success'])) {
+            $res['celebrate_title'] = 'Alhamdulillah, Mugi Lancar Barokah';
+            $res['celebrate_subtitle'] = $res['message'] ?? 'Laporan kegiatan ekstrakurikuler berhasil disimpan.';
+        }
+        $res['reload_query'] = 'page=eskul';
+        spaJson($res);
+    }
+    if (isset($_POST['save_musyawaroh_usulan'])) {
+        $res = $ppg->saveMusyawarohUsulan($_POST);
+        if (!empty($res['success'])) {
+            $res['celebrate_title'] = 'Alhamdulillah, Mugi Lancar Barokah';
+            $res['celebrate_subtitle'] = $res['message'] ?? 'Usulan materi musyawaroh berhasil dikirim.';
+        }
+        $res['reload_query'] = 'page=usulan';
+        spaJson($res);
+    }
+    if (isset($_POST['update_musyawaroh_keputusan'])) {
+        $res = $ppg->updateMusyawarohKeputusan($_POST);
+        $res['reload_query'] = 'page=musyawaroh';
+        spaJson($res);
+    }
     if (isset($_POST['escalate_ews_bk'])) {
         $res = $ppg->escalateEwsToBk($_POST);
         $res['reload_query'] = 'page=dashboard';
@@ -223,13 +293,24 @@ if (isset($_GET['delete_bk'])) {
     $ok = $ppg->deleteBkCatatan((int)$_GET['delete_bk']);
     spaJson(['success' => (bool)$ok, 'message' => $ok ? 'Catatan BK berhasil dihapus.' : 'Gagal menghapus catatan BK.', 'reload_query' => 'page=masalah']);
 }
+if (isset($_GET['delete_eskul'])) {
+    if (!$ppg->verifyCSRFToken($_GET['token'] ?? '')) spaJson(['success' => false, 'message' => 'Token tidak valid.'], 403);
+    $ok = $ppg->deleteEskulLaporan((int)$_GET['delete_eskul']);
+    spaJson(['success' => (bool)$ok, 'message' => $ok ? 'Laporan ekstrakurikuler berhasil dihapus.' : 'Gagal menghapus laporan.', 'reload_query' => 'page=eskul']);
+}
+if (isset($_GET['delete_musyawaroh'])) {
+    if (!$ppg->verifyCSRFToken($_GET['token'] ?? '')) spaJson(['success' => false, 'message' => 'Token tidak valid.'], 403);
+    $ok = $ppg->deleteMusyawarohUsulan((int)$_GET['delete_musyawaroh']);
+    $rq = $portal === 'pengajar' ? 'page=usulan' : 'page=musyawaroh';
+    spaJson(['success' => (bool)$ok, 'message' => $ok ? 'Usulan musyawaroh berhasil dihapus.' : 'Gagal menghapus usulan.', 'reload_query' => $rq]);
+}
 
 // ==================== RENDER MODULE FRAGMENT (GET) ====================
 $page = $_GET['page'] ?? '';
 $moduleFile = null;
 
 if ($portal === 'admin') {
-    $allowed = ['dashboard', 'setting_ppg', 'peserta', 'jadwal', 'mapping', 'kurikulum', 'absensi', 'users', 'update'];
+    $allowed = ['dashboard', 'setting_ppg', 'peserta', 'naik_kelas', 'jadwal', 'mapping', 'kurikulum', 'absensi', 'musyawaroh', 'users', 'update'];
     if (!in_array($page, $allowed, true)) $page = 'dashboard';
     $permOk = false;
     switch ($page) {
@@ -238,10 +319,12 @@ if ($portal === 'admin') {
             $permOk = $ppg->hasPermission('jadwal') || $ppg->hasPermission('pengajar') || $ppg->hasPermission('mapping');
             break;
         case 'peserta':   $permOk = $ppg->hasPermission('peserta'); break;
+        case 'naik_kelas': $permOk = $ppg->hasPermission('mapping') || $ppg->isAdminPpg(); break;
         case 'jadwal':    $permOk = $ppg->hasPermission('jadwal'); break;
         case 'mapping':   $permOk = $ppg->hasPermission('mapping'); break;
         case 'kurikulum': $permOk = $ppg->hasPermission('kurikulum_materi') || $ppg->hasPermission('kurikulum_capaian') || $ppg->hasPermission('kurikulum_rekap'); break;
         case 'absensi':   $permOk = $ppg->hasPermission('absensi_input') || $ppg->hasPermission('absensi_rekap'); break;
+        case 'musyawaroh': $permOk = $ppg->isAdminPpg() || $ppg->hasPermission('dashboard'); break;
         case 'users':     $permOk = $ppg->hasPermission('users'); break;
         case 'update':    $permOk = $ppg->isAdminPpg(); break;
     }
@@ -250,10 +333,14 @@ if ($portal === 'admin') {
     }
     $moduleFile = __DIR__ . '/../modules/admin/' . $page . '.php';
 } elseif ($portal === 'pengajar') {
-    $allowed = ['absensi', 'capaian', 'lapor_bk'];
+    $allowed = ['absensi', 'capaian', 'peserta', 'naik_kelas', 'eskul', 'usulan', 'lapor_bk'];
     if (!in_array($page, $allowed, true)) $page = 'absensi';
     $permOk = ($page === 'absensi' && $ppg->hasPermission('absensi_input'))
         || ($page === 'capaian' && $ppg->hasPermission('kurikulum_capaian'))
+        || ($page === 'peserta' && ($ppg->hasPermission('peserta') || $ppg->hasPermission('absensi_input') || $ppg->hasPermission('kurikulum_capaian')))
+        || ($page === 'naik_kelas' && ($ppg->hasPermission('absensi_input') || $ppg->hasPermission('kurikulum_capaian') || $ppg->hasPermission('mapping')))
+        || ($page === 'eskul' && ($ppg->hasPermission('absensi_input') || $ppg->hasPermission('kurikulum_capaian') || $ppg->hasPermission('bk_lapor')))
+        || ($page === 'usulan' && ($ppg->hasPermission('absensi_input') || $ppg->hasPermission('kurikulum_capaian') || $ppg->hasPermission('bk_lapor')))
         || ($page === 'lapor_bk' && ($ppg->hasPermission('bk_lapor') || $ppg->hasPermission('bk_dashboard')));
     if (!$permOk) {
         spaJson(['success' => false, 'message' => 'Role Anda tidak memiliki akses ke menu ini.'], 403);

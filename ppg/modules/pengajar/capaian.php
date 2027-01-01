@@ -1,7 +1,7 @@
 <?php
 // Modul Pengajar: Ceklis Capaian Materi (Modern Mobile-First Stepper Card UI)
 $kelasListCap = $ppg->getJadwalForCurrentUser();
-$selectedKelasCap = isset($_GET['jadwal_id']) ? (int)$_GET['jadwal_id'] : 0;
+$selectedKelasCap = isset($_GET['jadwal_id']) ? (int)$_GET['jadwal_id'] : $ppg->getActiveJadwalId();
 $validKelasIds = array_map(function($k) { return (int)$k['id']; }, $kelasListCap);
 if (!in_array($selectedKelasCap, $validKelasIds, true)) {
     $selectedKelasCap = !empty($validKelasIds) ? $validKelasIds[0] : 0;

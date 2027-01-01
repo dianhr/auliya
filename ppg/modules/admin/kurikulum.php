@@ -10,6 +10,7 @@
             }
             $kurJenjang = $_GET['jenjang'] ?? '';
             $kurKategori = $_GET['kategori'] ?? '';
+            $materiKategoriList = $ppg->getMateriKategoriList();
             $materiAll = $ppg->hasPermission('kurikulum_materi') ? $ppg->getKurikulumMateri($kurTab === 'materi' ? $kurJenjang : '', $kurTab === 'materi' ? $kurKategori : '', false) : [];
             $materiAktifList = $ppg->getKurikulumMateri('', '', true);
             ?>
@@ -67,10 +68,9 @@
                             <label class="form-label small mb-1">Kategori</label>
                             <select name="kategori" class="form-select form-select-sm">
                                 <option value="">Semua Kategori</option>
-                                <option value="hadist" <?= $kurKategori === 'hadist' ? 'selected' : '' ?>>Hadits</option>
-                                <option value="alquran" <?= $kurKategori === 'alquran' ? 'selected' : '' ?>>Al-Qur'an</option>
-                                <option value="materi_kelas" <?= $kurKategori === 'materi_kelas' ? 'selected' : '' ?>>Materi Kelas</option>
-                                <option value="lainnya" <?= $kurKategori === 'lainnya' ? 'selected' : '' ?>>Lainnya</option>
+                                <?php foreach ($materiKategoriList as $kKode => $kLabel): ?>
+                                    <option value="<?= $ppg->escape($kKode) ?>" <?= $kurKategori === $kKode ? 'selected' : '' ?>><?= $ppg->escape($kLabel) ?></option>
+                                <?php endforeach; ?>
                             </select>
                         </div>
                         <div class="col-md-5">
@@ -149,7 +149,7 @@
                 <div class="modal fade" id="materiModal" tabindex="-1">
                     <div class="modal-dialog">
                         <form method="post" data-spa-form class="modal-content">
-                            <input type="hidden" name="csrf_token" value="<?= $ppg->escape($csrfToken) ?>">
+                            <input type="hidden" name="csrf_token" id="m_csrf_token" value="<?= $ppg->escape($csrfToken) ?>">
                             <input type="hidden" name="id" id="materi_id" value="0">
                             <?php if ($isSettingMateriMode): ?>
                                 <input type="hidden" name="from_setting" value="1">
@@ -161,12 +161,28 @@
                             <div class="modal-body">
                                 <div class="mb-3">
                                     <label class="form-label small fw-semibold">Kategori Materi *</label>
-                                    <select name="kategori" id="m_kategori" class="form-select">
-                                        <option value="hadist">Hadits</option>
-                                        <option value="alquran">Al-Qur'an</option>
-                                        <option value="materi_kelas">Materi Kelas</option>
-                                        <option value="lainnya">Lainnya</option>
-                                    </select>
+                                    <div class="input-group">
+                                        <select name="kategori" id="m_kategori" class="form-select">
+                                            <?php foreach ($materiKategoriList as $kKode => $kLabel): ?>
+                                                <option value="<?= $ppg->escape($kKode) ?>"><?= $ppg->escape($kLabel) ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                        <button type="button" class="btn btn-outline-success" onclick="toggleInlineMateriKategori()" title="Tambah Kategori Materi Baru">
+                                            <i class="fas fa-plus"></i>
+                                        </button>
+                                    </div>
+                                    <div id="inlineMateriKatWrap" class="mt-2 p-2 border rounded bg-light d-none">
+                                        <div class="input-group input-group-sm">
+                                            <input type="text" id="inlineMateriKatInput" class="form-control" placeholder="Kategori baru (cth: Fiqih / Tajwid / Akhlak)" onkeydown="if(event.key==='Enter'){event.preventDefault();saveInlineMateriKategori();}">
+                                            <button type="button" class="btn btn-success" id="inlineMateriKatSaveBtn" onclick="saveInlineMateriKategori()">
+                                                <i class="fas fa-check me-1"></i>Tambah
+                                            </button>
+                                            <button type="button" class="btn btn-outline-secondary" onclick="toggleInlineMateriKategori(false)">
+                                                <i class="fas fa-times"></i>
+                                            </button>
+                                        </div>
+                                        <small id="inlineMateriKatMsg" class="d-block mt-1 text-muted" style="font-size: 11px;">Ketik nama kategori baru lalu tekan Enter atau klik Tambah.</small>
+                                    </div>
                                 </div>
                                 <div class="mb-3">
                                     <label class="form-label small fw-semibold">Nama Materi / Kitab Hadits *</label>

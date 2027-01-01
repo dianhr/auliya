@@ -13,6 +13,10 @@ if (!$ppg->isLoggedIn()) {
 
 $canAbsensi = $ppg->hasPermission('absensi_input');
 $canCapaian = $ppg->hasPermission('kurikulum_capaian');
+$canPeserta = $ppg->hasPermission('peserta') || $canAbsensi || $canCapaian;
+$canNaikKelas = $canAbsensi || $canCapaian || $ppg->hasPermission('mapping');
+$canEskul = $canAbsensi || $canCapaian || $ppg->hasPermission('bk_lapor');
+$canUsulan = $canAbsensi || $canCapaian || $ppg->hasPermission('bk_lapor');
 $canLaporBk = $ppg->hasPermission('bk_lapor') || $ppg->hasPermission('bk_dashboard');
 if (!$canAbsensi && !$canCapaian && !$canLaporBk) {
     header("Location: " . $ppg->defaultPortalUrl());
@@ -26,6 +30,10 @@ $canOpenAdmin = $ppg->isAdminPpg() || $ppg->hasPermission('dashboard');
 $allowedPages = [];
 if ($canAbsensi) $allowedPages[] = 'absensi';
 if ($canCapaian) $allowedPages[] = 'capaian';
+if ($canPeserta) $allowedPages[] = 'peserta';
+if ($canNaikKelas) $allowedPages[] = 'naik_kelas';
+if ($canEskul) $allowedPages[] = 'eskul';
+if ($canUsulan) $allowedPages[] = 'usulan';
 if ($canLaporBk) $allowedPages[] = 'lapor_bk';
 
 $page = $_GET['page'] ?? $allowedPages[0];
@@ -36,6 +44,15 @@ if (!in_array($page, $allowedPages, true)) {
 $namaUser = $currentUser['nama_lengkap'] ?? 'Pengajar';
 $inisialUser = strtoupper(substr(trim($namaUser), 0, 1));
 $jmlBalasanBk = $canLaporBk ? count($ppg->getBkBalasanUntukPengajar()) : 0;
+$allActiveKelasSwitch = $ppg->getAllActiveJadwalPublic();
+$activeSessionKelasId = $ppg->getActiveJadwalId();
+$activeSessionKelasNama = '';
+foreach ($allActiveKelasSwitch as $aks) {
+    if ((int)$aks['id'] === $activeSessionKelasId) {
+        $activeSessionKelasNama = $aks['nama_kelas'] . ' (' . PpgController::jenjangLabel($aks['jenjang']) . ')';
+        break;
+    }
+}
 
 ppgRenderHead('Portal Pengajar PPG - Gapura Panca Waluya Jawa Barat', '#0f4c3a', '#166534', '#0a3628');
 ?>
@@ -367,6 +384,26 @@ ppgRenderHead('Portal Pengajar PPG - Gapura Panca Waluya Jawa Barat', '#0f4c3a',
             <i class="fas fa-book-open"></i><span>Capaian Materi</span>
         </a>
     <?php endif; ?>
+    <?php if ($canPeserta): ?>
+        <a href="ppg_pengajar.php?page=peserta" data-spa-link data-spa-nav="peserta" class="ppg-nav-link <?= $page === 'peserta' ? 'active' : '' ?>">
+            <i class="fas fa-children"></i><span>Data Murid PPG</span>
+        </a>
+    <?php endif; ?>
+    <?php if ($canNaikKelas): ?>
+        <a href="ppg_pengajar.php?page=naik_kelas" data-spa-link data-spa-nav="naik_kelas" class="ppg-nav-link <?= $page === 'naik_kelas' ? 'active' : '' ?>">
+            <i class="fas fa-graduation-cap"></i><span>Naik Kelas</span>
+        </a>
+    <?php endif; ?>
+    <?php if ($canEskul): ?>
+        <a href="ppg_pengajar.php?page=eskul" data-spa-link data-spa-nav="eskul" class="ppg-nav-link <?= $page === 'eskul' ? 'active' : '' ?>">
+            <i class="fas fa-trophy"></i><span>Ekstrakurikuler</span>
+        </a>
+    <?php endif; ?>
+    <?php if ($canUsulan): ?>
+        <a href="ppg_pengajar.php?page=usulan" data-spa-link data-spa-nav="usulan" class="ppg-nav-link <?= $page === 'usulan' ? 'active' : '' ?>">
+            <i class="fas fa-lightbulb"></i><span>Usulan Musyawaroh</span>
+        </a>
+    <?php endif; ?>
     <?php if ($canLaporBk): ?>
         <a href="ppg_pengajar.php?page=lapor_bk" data-spa-link data-spa-nav="lapor_bk" class="ppg-nav-link justify-content-between <?= $page === 'lapor_bk' ? 'active' : '' ?>">
             <span class="d-flex align-items-center gap-2"><i class="fas fa-comments"></i><span>Lapor &amp; Balasan BK</span></span>
@@ -411,6 +448,32 @@ ppgRenderHead('Portal Pengajar PPG - Gapura Panca Waluya Jawa Barat', '#0f4c3a',
                 <span class="pw-mini-pill">Singer</span>
             </div>
         </div>
+
+        <?php if (!empty($allActiveKelasSwitch)): ?>
+        <!-- Bar Kelas Mengajar Aktif (Bisa Ganti Kelas Kapan Saja) -->
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2 mb-3 rounded-3 bg-white border" style="border-color: rgba(212,160,23,0.45) !important; box-shadow: 0 2px 8px rgba(15,76,58,0.06);">
+            <div class="small d-flex align-items-center gap-2">
+                <span class="badge bg-success rounded-pill"><i class="fas fa-chalkboard-user me-1"></i>Kelas Mengajar</span>
+                <span class="fw-bold text-dark" id="activeKelasLabel">
+                    <?= $activeSessionKelasNama !== '' ? $ppg->escape($activeSessionKelasNama) : 'Sesuai Kelas Ampu' ?>
+                </span>
+            </div>
+            <form method="post" data-spa-form class="d-flex align-items-center gap-1" id="switchKelasForm" onsubmit="syncSwitchKelasCurrentPage()">
+                <input type="hidden" name="csrf_token" value="<?= $ppg->escape($csrfToken) ?>">
+                <input type="hidden" name="set_active_jadwal" value="1">
+                <input type="hidden" name="current_page" id="switch_current_page" value="<?= $ppg->escape($page) ?>">
+                <select name="jadwal_id" id="switch_jadwal_id" class="form-select form-select-sm rounded-3" style="max-width: 210px; font-size: 12px;"
+                        onchange="onSwitchActiveKelasChange(this)">
+                    <option value="0">-- Default Kelas Ampu --</option>
+                    <?php foreach ($allActiveKelasSwitch as $aks): ?>
+                        <option value="<?= (int)$aks['id'] ?>" <?= (int)$aks['id'] === $activeSessionKelasId ? 'selected' : '' ?>>
+                            <?= $ppg->escape($aks['nama_kelas']) ?> (<?= PpgController::jenjangLabel($aks['jenjang']) ?>)
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </form>
+        </div>
+        <?php endif; ?>
     </div>
     <div id="ppgSpaView" data-portal="pengajar" data-base-page="ppg_pengajar.php" style="max-width: 760px; margin: 0 auto;">
         <?php include __DIR__ . '/ppg/modules/pengajar/' . $page . '.php'; ?>
@@ -426,6 +489,11 @@ ppgRenderHead('Portal Pengajar PPG - Gapura Panca Waluya Jawa Barat', '#0f4c3a',
     <?php if ($canCapaian): ?>
         <a href="ppg_pengajar.php?page=capaian" data-spa-link data-spa-nav="capaian" class="<?= $page === 'capaian' ? 'active' : '' ?>">
             <i class="fas fa-book-open"></i><span>Capaian</span>
+        </a>
+    <?php endif; ?>
+    <?php if ($canNaikKelas): ?>
+        <a href="ppg_pengajar.php?page=naik_kelas" data-spa-link data-spa-nav="naik_kelas" class="<?= $page === 'naik_kelas' ? 'active' : '' ?>">
+            <i class="fas fa-graduation-cap"></i><span>Naik Kelas</span>
         </a>
     <?php endif; ?>
     <?php if ($canLaporBk): ?>
@@ -580,7 +648,164 @@ function setKhatamRow(pid, maxHal) {
     if (bw) { bw.innerHTML = ''; bw.classList.add('d-none'); }
     updateProgressRow(pid, maxHal);
 }
+function toggleNaikKelasAksi() {
+    const sel = document.getElementById('nk_aksi');
+    const wrap = document.getElementById('nk_target_wrap');
+    if (sel && wrap) {
+        wrap.style.display = (sel.value === 'lulus') ? 'none' : '';
+    }
+}
+function updateNkCount() {
+    const cnt = document.querySelectorAll('.nk-checkbox:checked').length;
+    const b = document.getElementById('nkCountBadge');
+    if (b) b.textContent = cnt + ' murid dipilih';
+}
+function toggleAllNk(checked) {
+    document.querySelectorAll('.nk-checkbox').forEach(cb => { cb.checked = checked; });
+    updateNkCount();
+}
+function toggleInlineEskul(forceState) {
+    const wrap = document.getElementById('inlineEskulWrap');
+    const inp = document.getElementById('inlineEskulInput');
+    const msg = document.getElementById('inlineEskulMsg');
+    if (!wrap) return;
+    const show = typeof forceState === 'boolean' ? forceState : wrap.classList.contains('d-none');
+    wrap.classList.toggle('d-none', !show);
+    if (show && inp) {
+        inp.value = '';
+        if (msg) { msg.className = 'd-block mt-1 text-muted'; msg.textContent = 'Ketik nama eskul baru lalu tekan Enter atau klik Tambah.'; }
+        setTimeout(() => inp.focus(), 50);
+    }
+}
+async function saveInlineEskul() {
+    const inp = document.getElementById('inlineEskulInput');
+    const btn = document.getElementById('inlineEskulSaveBtn');
+    const msg = document.getElementById('inlineEskulMsg');
+    const sel = document.getElementById('eskul_select');
+    const csrf = document.getElementById('eskul_csrf_token');
+    if (!inp || !sel) return;
+    const nama = inp.value.trim();
+    if (!nama) {
+        if (msg) { msg.className = 'd-block mt-1 text-danger'; msg.textContent = 'Nama eskul wajib diisi.'; }
+        inp.focus();
+        return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+        const fd = new FormData();
+        fd.append('add_eskul', '1');
+        fd.append('csrf_token', csrf ? csrf.value : '');
+        fd.append('nama_eskul', nama);
+        const res = await fetch('ppg/api/fragment.php?portal=pengajar', {
+            method: 'POST',
+            body: fd,
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin'
+        });
+        const json = await res.json();
+        if (json.success && Array.isArray(json.list)) {
+            sel.innerHTML = '<option value="">-- Pilih Ekstrakurikuler --</option>';
+            json.list.forEach(item => {
+                const opt = document.createElement('option');
+                opt.value = item;
+                opt.textContent = item;
+                sel.appendChild(opt);
+            });
+            sel.value = json.nama_eskul || nama;
+            toggleInlineEskul(false);
+        } else if (msg) {
+            msg.className = 'd-block mt-1 text-danger';
+            msg.textContent = json.message || 'Gagal menambahkan eskul.';
+        }
+    } catch (err) {
+        if (msg) { msg.className = 'd-block mt-1 text-danger'; msg.textContent = 'Gagal terhubung ke server.'; }
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+let _activeEnrollJenjang = '';
+function openEnrollModal(cls) {
+    _activeEnrollJenjang = cls.jenjang || '';
+    const jidEl = document.getElementById('enr_jadwal_id');
+    if (jidEl) jidEl.value = cls.id || 0;
+    const subEl = document.getElementById('enr_modal_sub');
+    if (subEl) subEl.textContent = (cls.nama_kelas || '-') + ' · ' + (cls.jenjang_label || '');
+    const namaEl = document.getElementById('enr_kelas_nama');
+    if (namaEl) namaEl.textContent = (cls.nama_kelas || '-') + ' (' + (cls.jenjang_label || '') + ')';
+    const metaEl = document.getElementById('enr_kelas_meta');
+    if (metaEl) metaEl.textContent = 'Pengajar: ' + (cls.nama_pengajar || '-') + ' · Jadwal: ' + (cls.jadwal || '-');
+
+    const selectedSet = new Set((cls.anggota_ids || []).map(Number));
+    document.querySelectorAll('.mapping-checkbox').forEach(cb => {
+        cb.checked = selectedSet.has(Number(cb.value));
+    });
+
+    const searchInp = document.getElementById('mappingSearchInput');
+    if (searchInp) searchInp.value = '';
+    const jenjangSel = document.getElementById('mappingJenjangFilter');
+    if (jenjangSel) jenjangSel.value = '';
+    const matchBtn = document.getElementById('enr_btn_match_jenjang');
+    if (matchBtn) matchBtn.style.display = (_activeEnrollJenjang && _activeEnrollJenjang !== 'semua') ? '' : 'none';
+
+    filterMappingList();
+    updateMappingCount();
+    new bootstrap.Modal(document.getElementById('enrollKelasModal')).show();
+}
+function selectEnrollByClassJenjang() {
+    if (!_activeEnrollJenjang || _activeEnrollJenjang === 'semua') return;
+    document.querySelectorAll('.mapping-item').forEach(item => {
+        const cb = item.querySelector('.mapping-checkbox');
+        if (cb && item.getAttribute('data-jenjang') === _activeEnrollJenjang) cb.checked = true;
+    });
+    updateMappingCount();
+}
+function updateMappingCount() {
+    const count = document.querySelectorAll('.mapping-checkbox:checked').length;
+    const badge = document.getElementById('mappingCountBadge');
+    if (badge) badge.textContent = count + ' murid terpilih';
+}
+function toggleAllMapping(checked) {
+    document.querySelectorAll('.mapping-item').forEach(item => {
+        if (item.style.display !== 'none') {
+            const cb = item.querySelector('.mapping-checkbox');
+            if (cb) cb.checked = checked;
+        }
+    });
+    updateMappingCount();
+}
+function filterMappingList() {
+    const q = (document.getElementById('mappingSearchInput')?.value || '').toLowerCase().trim();
+    const jf = (document.getElementById('mappingJenjangFilter')?.value || '').trim();
+    document.querySelectorAll('.mapping-item').forEach(item => {
+        const name = item.getAttribute('data-name') || '';
+        const jen = item.getAttribute('data-jenjang') || '';
+        const matchQ = (q === '' || name.includes(q));
+        const matchJ = (jf === '' || jen === jf);
+        item.style.display = (matchQ && matchJ) ? '' : 'none';
+    });
+}
+function syncSwitchKelasCurrentPage() {
+    const inp = document.getElementById('switch_current_page');
+    if (inp) {
+        const params = new URLSearchParams(window.location.search);
+        inp.value = params.get('page') || 'absensi';
+    }
+}
+function onSwitchActiveKelasChange(sel) {
+    syncSwitchKelasCurrentPage();
+    const lbl = document.getElementById('activeKelasLabel');
+    if (lbl && sel.selectedIndex >= 0) {
+        lbl.textContent = Number(sel.value) > 0 ? sel.options[sel.selectedIndex].text : 'Sesuai Kelas Ampu';
+    }
+    const form = sel.form;
+    if (form) {
+        if (form.requestSubmit) form.requestSubmit();
+        else form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    }
+}
 </script>
 <?php include __DIR__ . '/views/ppg_capaian_grid_modal.php'; ?>
+<?php include __DIR__ . '/views/ppg_peserta_camera_js.php'; ?>
 </body>
 </html>

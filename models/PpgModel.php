@@ -283,6 +283,64 @@ class PpgModel {
                 INDEX `idx_ppg_absm_minggu` (`minggu_mulai`),
                 INDEX `idx_ppg_absm_jadwal` (`jadwal_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+            "CREATE TABLE IF NOT EXISTS `ppg_riwayat_naik_kelas` (
+                `id` INT AUTO_INCREMENT PRIMARY KEY,
+                `tahun_ajaran` VARCHAR(30) NOT NULL,
+                `dari_kelas` VARCHAR(150) NOT NULL,
+                `ke_kelas` VARCHAR(150) NOT NULL,
+                `aksi` VARCHAR(30) NOT NULL DEFAULT 'naik_kelas',
+                `jumlah_peserta` INT NOT NULL DEFAULT 0,
+                `catatan` VARCHAR(255) NULL,
+                `diproses_oleh` VARCHAR(60) NULL,
+                `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+            "CREATE TABLE IF NOT EXISTS `ppg_eskul_master` (
+                `id` INT AUTO_INCREMENT PRIMARY KEY,
+                `nama_eskul` VARCHAR(120) NOT NULL UNIQUE,
+                `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+            "CREATE TABLE IF NOT EXISTS `ppg_eskul_laporan` (
+                `id` INT AUTO_INCREMENT PRIMARY KEY,
+                `tanggal` DATE NOT NULL,
+                `eskul_nama` VARCHAR(120) NOT NULL,
+                `jadwal_id` INT NULL,
+                `jumlah_peserta` INT NOT NULL DEFAULT 0,
+                `tempat` VARCHAR(150) NULL,
+                `deskripsi` TEXT NOT NULL,
+                `hasil_catatan` TEXT NULL,
+                `dicatat_oleh` VARCHAR(60) NULL,
+                `nama_pelapor` VARCHAR(120) NULL,
+                `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX `idx_ppg_eskul_tgl` (`tanggal`),
+                INDEX `idx_ppg_eskul_user` (`dicatat_oleh`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+            "CREATE TABLE IF NOT EXISTS `ppg_musyawaroh_usulan` (
+                `id` INT AUTO_INCREMENT PRIMARY KEY,
+                `tanggal_usulan` DATE NOT NULL,
+                `periode_musyawaroh` VARCHAR(100) NULL,
+                `kategori` VARCHAR(50) NOT NULL DEFAULT 'kurikulum',
+                `prioritas` ENUM('rendah','sedang','tinggi') NOT NULL DEFAULT 'sedang',
+                `jadwal_id` INT NULL,
+                `judul_usulan` VARCHAR(180) NOT NULL,
+                `uraian_usulan` TEXT NOT NULL,
+                `solusi_saran` TEXT NULL,
+                `status` ENUM('baru','diagendakan','dibahas','selesai','ditunda') NOT NULL DEFAULT 'baru',
+                `keputusan_musyawaroh` TEXT NULL,
+                `pengusul_username` VARCHAR(60) NOT NULL,
+                `pengusul_nama` VARCHAR(120) NOT NULL,
+                `dibahas_oleh` VARCHAR(120) NULL,
+                `dibahas_at` DATETIME NULL,
+                `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX `idx_ppg_musy_status` (`status`),
+                INDEX `idx_ppg_musy_tgl` (`tanggal_usulan`),
+                INDEX `idx_ppg_musy_user` (`pengusul_username`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+            "CREATE TABLE IF NOT EXISTS `ppg_materi_kategori` (
+                `id` INT AUTO_INCREMENT PRIMARY KEY,
+                `nama_kategori` VARCHAR(80) NOT NULL UNIQUE,
+                `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         ];
 
         foreach ($tables as $sql) {
@@ -318,6 +376,15 @@ class PpgModel {
             $hInfo = $hariCol->fetch_assoc();
             if (stripos($hInfo['Type'] ?? '', 'enum') !== false) {
                 $this->conn->query("ALTER TABLE `ppg_jadwal` MODIFY COLUMN `hari` VARCHAR(100) NOT NULL DEFAULT 'Minggu'");
+            }
+        }
+
+        // Migrasi kolom kategori di ppg_kurikulum_materi agar mendukung kategori kustom (inline tambah)
+        $katCol = $this->conn->query("SHOW COLUMNS FROM `ppg_kurikulum_materi` LIKE 'kategori'");
+        if ($katCol && $katCol->num_rows === 1) {
+            $kInfo = $katCol->fetch_assoc();
+            if (stripos($kInfo['Type'] ?? '', 'enum') !== false) {
+                $this->conn->query("ALTER TABLE `ppg_kurikulum_materi` MODIFY COLUMN `kategori` VARCHAR(80) NOT NULL DEFAULT 'hadist'");
             }
         }
 
@@ -726,7 +793,10 @@ class PpgModel {
             $data['status'],
             $data['catatan']
         );
-        return $stmt->execute();
+        if ($stmt->execute()) {
+            return (int)$this->conn->insert_id ?: true;
+        }
+        return false;
     }
 
     public function pesertaExistsByName($nama) {
@@ -1248,6 +1318,330 @@ class PpgModel {
             $j['materi_list'] = $materiMap[(int)$j['id']] ?? [];
         }
         return $jadwalList;
+    }
+
+    // ==================== EKSTRAKURIKULER (ESKUL) ====================
+
+    public function getEskulList() {
+        $list = [];
+        $res1 = $this->conn->query("SELECT nama_eskul FROM ppg_eskul_master ORDER BY nama_eskul ASC");
+        if ($res1) {
+            while ($r = $res1->fetch_assoc()) {
+                $v = trim((string)($r['nama_eskul'] ?? ''));
+                if ($v !== '') $list[$v] = $v;
+            }
+        }
+        // Seed default eskul pesantren jika master masih kosong
+        if (empty($list)) {
+            $defaults = ['Pencak Silat', 'Hadroh / Rebana', 'Tahfidz Al-Qur\'an', 'Kaligrafi', 'Public Speaking / Da\'i Remaja', 'Futsal / Olahraga'];
+            foreach ($defaults as $d) {
+                $this->addEskulMaster($d);
+                $list[$d] = $d;
+            }
+        }
+        $res2 = $this->conn->query("SELECT DISTINCT eskul_nama FROM ppg_eskul_laporan WHERE eskul_nama IS NOT NULL AND TRIM(eskul_nama) != ''");
+        if ($res2) {
+            while ($r = $res2->fetch_assoc()) {
+                $v = trim((string)($r['eskul_nama'] ?? ''));
+                if ($v !== '') $list[$v] = $v;
+            }
+        }
+        ksort($list, SORT_NATURAL | SORT_FLAG_CASE);
+        return array_values($list);
+    }
+
+    public function addEskulMaster($nama) {
+        $nama = trim((string)$nama);
+        if ($nama === '') return false;
+        $stmt = $this->conn->prepare("INSERT IGNORE INTO ppg_eskul_master (nama_eskul) VALUES (?)");
+        $stmt->bind_param("s", $nama);
+        return $stmt->execute();
+    }
+
+    public function getMateriKategoriList() {
+        $list = [
+            'hadist' => 'Hadits',
+            'alquran' => "Al-Qur'an",
+            'materi_kelas' => 'Materi Kelas',
+            'lainnya' => 'Lainnya',
+        ];
+        $res = $this->conn->query("SELECT nama_kategori FROM ppg_materi_kategori ORDER BY nama_kategori ASC");
+        if ($res) {
+            while ($r = $res->fetch_assoc()) {
+                $v = trim((string)($r['nama_kategori'] ?? ''));
+                if ($v !== '' && !isset($list[$v])) {
+                    $list[$v] = $v;
+                }
+            }
+        }
+        $res2 = $this->conn->query("SELECT DISTINCT kategori FROM ppg_kurikulum_materi WHERE kategori IS NOT NULL AND TRIM(kategori) != ''");
+        if ($res2) {
+            while ($r = $res2->fetch_assoc()) {
+                $v = trim((string)($r['kategori'] ?? ''));
+                if ($v !== '' && !isset($list[$v])) {
+                    $list[$v] = $v;
+                }
+            }
+        }
+        return $list;
+    }
+
+    public function addMateriKategori($nama) {
+        $nama = trim((string)$nama);
+        if ($nama === '') return false;
+        $stmt = $this->conn->prepare("INSERT IGNORE INTO ppg_materi_kategori (nama_kategori) VALUES (?)");
+        $stmt->bind_param("s", $nama);
+        return $stmt->execute();
+    }
+
+    public function getEskulLaporan($username = '', $limit = 30) {
+        $limit = max(1, (int)$limit);
+        $sql = "SELECT e.*, j.nama_kelas
+                FROM ppg_eskul_laporan e
+                LEFT JOIN ppg_jadwal j ON j.id = e.jadwal_id
+                WHERE 1=1";
+        $params = [];
+        $types = '';
+        if ($username !== '') {
+            $sql .= " AND e.dicatat_oleh = ?";
+            $params[] = $username;
+            $types .= 's';
+        }
+        $sql .= " ORDER BY e.tanggal DESC, e.id DESC LIMIT {$limit}";
+        $stmt = $this->conn->prepare($sql);
+        if (!empty($params)) {
+            $stmt->bind_param($types, ...$params);
+        }
+        $stmt->execute();
+        $res = $stmt->get_result();
+        $rows = [];
+        while ($row = $res->fetch_assoc()) {
+            $rows[] = $row;
+        }
+        return $rows;
+    }
+
+    public function saveEskulLaporan($data) {
+        $this->addEskulMaster($data['eskul_nama']);
+        $jadwalVal = !empty($data['jadwal_id']) ? (int)$data['jadwal_id'] : null;
+        $jmlPeserta = max(0, (int)($data['jumlah_peserta'] ?? 0));
+        $stmt = $this->conn->prepare(
+            "INSERT INTO ppg_eskul_laporan (tanggal, eskul_nama, jadwal_id, jumlah_peserta, tempat, deskripsi, hasil_catatan, dicatat_oleh, nama_pelapor)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        );
+        $stmt->bind_param(
+            "ssiisssss",
+            $data['tanggal'],
+            $data['eskul_nama'],
+            $jadwalVal,
+            $jmlPeserta,
+            $data['tempat'],
+            $data['deskripsi'],
+            $data['hasil_catatan'],
+            $data['dicatat_oleh'],
+            $data['nama_pelapor']
+        );
+        return $stmt->execute();
+    }
+
+    public function deleteEskulLaporan($id, $username = '') {
+        $id = (int)$id;
+        if ($id <= 0) return false;
+        if ($username !== '') {
+            $stmt = $this->conn->prepare("DELETE FROM ppg_eskul_laporan WHERE id = ? AND dicatat_oleh = ?");
+            $stmt->bind_param("is", $id, $username);
+        } else {
+            $stmt = $this->conn->prepare("DELETE FROM ppg_eskul_laporan WHERE id = ?");
+            $stmt->bind_param("i", $id);
+        }
+        return $stmt->execute();
+    }
+
+    // ==================== USULAN MATERI MUSYAWAROH ====================
+
+    public function getMusyawarohUsulan($status = '', $kategori = '', $search = '', $username = '', $limit = 200) {
+        $limit = max(1, (int)$limit);
+        $sql = "SELECT m.*, j.nama_kelas
+                FROM ppg_musyawaroh_usulan m
+                LEFT JOIN ppg_jadwal j ON j.id = m.jadwal_id
+                WHERE 1=1";
+        $params = [];
+        $types = '';
+        if ($status !== '') {
+            $sql .= " AND m.status = ?";
+            $params[] = $status;
+            $types .= 's';
+        }
+        if ($kategori !== '') {
+            $sql .= " AND m.kategori = ?";
+            $params[] = $kategori;
+            $types .= 's';
+        }
+        if ($username !== '') {
+            $sql .= " AND m.pengusul_username = ?";
+            $params[] = $username;
+            $types .= 's';
+        }
+        if ($search !== '') {
+            $like = '%' . $search . '%';
+            $sql .= " AND (m.judul_usulan LIKE ? OR m.uraian_usulan LIKE ? OR m.pengusul_nama LIKE ? OR m.periode_musyawaroh LIKE ?)";
+            $params[] = $like;
+            $params[] = $like;
+            $params[] = $like;
+            $params[] = $like;
+            $types .= 'ssss';
+        }
+        $sql .= " ORDER BY FIELD(m.status, 'baru', 'diagendakan', 'dibahas', 'ditunda', 'selesai'), FIELD(m.prioritas, 'tinggi', 'sedang', 'rendah'), m.tanggal_usulan DESC, m.id DESC LIMIT {$limit}";
+        $stmt = $this->conn->prepare($sql);
+        if (!empty($params)) {
+            $stmt->bind_param($types, ...$params);
+        }
+        $stmt->execute();
+        $res = $stmt->get_result();
+        $rows = [];
+        while ($r = $res->fetch_assoc()) {
+            $rows[] = $r;
+        }
+        return $rows;
+    }
+
+    public function getMusyawarohSummary() {
+        $sum = ['total' => 0, 'baru' => 0, 'diagendakan' => 0, 'dibahas' => 0, 'selesai' => 0, 'ditunda' => 0];
+        $res = $this->conn->query("SELECT status, COUNT(*) AS jml FROM ppg_musyawaroh_usulan GROUP BY status");
+        if ($res) {
+            while ($r = $res->fetch_assoc()) {
+                $st = $r['status'];
+                $cnt = (int)$r['jml'];
+                $sum['total'] += $cnt;
+                if (isset($sum[$st])) $sum[$st] = $cnt;
+            }
+        }
+        return $sum;
+    }
+
+    public function saveMusyawarohUsulan($data) {
+        $jadwalVal = !empty($data['jadwal_id']) ? (int)$data['jadwal_id'] : null;
+        $stmt = $this->conn->prepare(
+            "INSERT INTO ppg_musyawaroh_usulan
+                (tanggal_usulan, periode_musyawaroh, kategori, prioritas, jadwal_id, judul_usulan, uraian_usulan, solusi_saran, status, pengusul_username, pengusul_nama)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'baru', ?, ?)"
+        );
+        $stmt->bind_param(
+            "ssssisssss",
+            $data['tanggal_usulan'],
+            $data['periode_musyawaroh'],
+            $data['kategori'],
+            $data['prioritas'],
+            $jadwalVal,
+            $data['judul_usulan'],
+            $data['uraian_usulan'],
+            $data['solusi_saran'],
+            $data['pengusul_username'],
+            $data['pengusul_nama']
+        );
+        return $stmt->execute();
+    }
+
+    public function updateMusyawarohKeputusan($id, $status, $periode, $keputusan, $dibahasOleh) {
+        $id = (int)$id;
+        if ($id <= 0) return false;
+        $stmt = $this->conn->prepare(
+            "UPDATE ppg_musyawaroh_usulan
+             SET status = ?, periode_musyawaroh = ?, keputusan_musyawaroh = ?, dibahas_oleh = ?, dibahas_at = NOW()
+             WHERE id = ?"
+        );
+        $stmt->bind_param("ssssi", $status, $periode, $keputusan, $dibahasOleh, $id);
+        return $stmt->execute();
+    }
+
+    public function deleteMusyawarohUsulan($id, $username = '') {
+        $id = (int)$id;
+        if ($id <= 0) return false;
+        if ($username !== '') {
+            $stmt = $this->conn->prepare("DELETE FROM ppg_musyawaroh_usulan WHERE id = ? AND pengusul_username = ? AND status = 'baru'");
+            $stmt->bind_param("is", $id, $username);
+        } else {
+            $stmt = $this->conn->prepare("DELETE FROM ppg_musyawaroh_usulan WHERE id = ?");
+            $stmt->bind_param("i", $id);
+        }
+        return $stmt->execute() && $stmt->affected_rows > 0;
+    }
+
+    // ==================== NAIK KELAS / TAHUN AJARAN ====================
+
+    public function getRiwayatNaikKelas($limit = 20) {
+        $limit = max(1, (int)$limit);
+        $res = $this->conn->query("SELECT * FROM ppg_riwayat_naik_kelas ORDER BY id DESC LIMIT {$limit}");
+        $rows = [];
+        if ($res) {
+            while ($r = $res->fetch_assoc()) {
+                $rows[] = $r;
+            }
+        }
+        return $rows;
+    }
+
+    public function prosesNaikKelas($dariJadwalId, $keJadwalId, $pesertaIds, $aksi, $hapusDariAsal, $tahunAjaran, $catatan, $oleh) {
+        $dariJadwalId = (int)$dariJadwalId;
+        $keJadwalId = (int)$keJadwalId;
+        if (empty($pesertaIds)) return 0;
+
+        $dariKelas = $dariJadwalId > 0 ? $this->getJadwalById($dariJadwalId) : null;
+        $keKelas = $keJadwalId > 0 ? $this->getJadwalById($keJadwalId) : null;
+        $dariNama = $dariKelas ? $dariKelas['nama_kelas'] : 'Tanpa Kelas';
+        $keNama = ($aksi === 'lulus') ? 'LULUS PPG' : ($keKelas ? $keKelas['nama_kelas'] : '-');
+        $targetJenjang = ($keKelas && !empty($keKelas['jenjang']) && $keKelas['jenjang'] !== 'semua')
+            ? $keKelas['jenjang']
+            : '';
+
+        $delAsal = ($hapusDariAsal && $dariJadwalId > 0)
+            ? $this->conn->prepare("DELETE FROM ppg_kelas_anggota WHERE jadwal_id = ? AND peserta_id = ?")
+            : null;
+        $insTujuan = ($aksi !== 'lulus' && $keJadwalId > 0)
+            ? $this->conn->prepare("INSERT IGNORE INTO ppg_kelas_anggota (jadwal_id, peserta_id) VALUES (?, ?)")
+            : null;
+        $updJenjang = ($aksi !== 'lulus' && $targetJenjang !== '')
+            ? $this->conn->prepare("UPDATE ppg_peserta SET jenjang = ?, status = 'aktif' WHERE id = ?")
+            : null;
+        $updLulus = ($aksi === 'lulus')
+            ? $this->conn->prepare("UPDATE ppg_peserta SET status = 'lulus' WHERE id = ?")
+            : null;
+
+        $count = 0;
+        foreach ($pesertaIds as $pid) {
+            $pidInt = (int)$pid;
+            if ($pidInt <= 0) continue;
+            if ($delAsal) {
+                $delAsal->bind_param("ii", $dariJadwalId, $pidInt);
+                $delAsal->execute();
+            }
+            if ($aksi === 'lulus') {
+                if ($updLulus) {
+                    $updLulus->bind_param("i", $pidInt);
+                    $updLulus->execute();
+                }
+            } else {
+                if ($insTujuan) {
+                    $insTujuan->bind_param("ii", $keJadwalId, $pidInt);
+                    $insTujuan->execute();
+                }
+                if ($updJenjang) {
+                    $updJenjang->bind_param("si", $targetJenjang, $pidInt);
+                    $updJenjang->execute();
+                }
+            }
+            $count++;
+        }
+
+        if ($count > 0) {
+            $log = $this->conn->prepare(
+                "INSERT INTO ppg_riwayat_naik_kelas (tahun_ajaran, dari_kelas, ke_kelas, aksi, jumlah_peserta, catatan, diproses_oleh)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)"
+            );
+            $log->bind_param("ssssiss", $tahunAjaran, $dariNama, $keNama, $aksi, $count, $catatan, $oleh);
+            $log->execute();
+        }
+        return $count;
     }
 
     // ==================== ABSENSI PPG ====================
@@ -1821,8 +2215,45 @@ class PpgModel {
         ];
     }
 
+    private function appendWeeklyAttendanceHistory(&$history, $days = 0, $allowedPesertaMap = null) {
+        $sql = "SELECT peserta_id, minggu_mulai, minggu_selesai, jumlah_hadir, jumlah_izin, jumlah_sakit, jumlah_alfa
+                FROM ppg_absensi_mingguan";
+        if ((int)$days > 0) {
+            $d = (int)$days;
+            $sql .= " WHERE minggu_selesai >= DATE_SUB(CURDATE(), INTERVAL {$d} DAY)";
+        }
+        $sql .= " ORDER BY peserta_id ASC, minggu_mulai ASC";
+        $resW = $this->conn->query($sql);
+        if (!$resW) return;
+
+        $touched = [];
+        while ($w = $resW->fetch_assoc()) {
+            $pid = (int)$w['peserta_id'];
+            if ($allowedPesertaMap !== null && !isset($allowedPesertaMap[$pid])) continue;
+            $baseDate = $w['minggu_mulai'];
+            $seq = [];
+            for ($k = 0; $k < (int)$w['jumlah_hadir']; $k++) $seq[] = 'hadir';
+            for ($k = 0; $k < (int)$w['jumlah_izin']; $k++)  $seq[] = 'izin';
+            for ($k = 0; $k < (int)$w['jumlah_sakit']; $k++) $seq[] = 'sakit';
+            for ($k = 0; $k < (int)$w['jumlah_alfa']; $k++)  $seq[] = 'alfa';
+            foreach ($seq as $idx => $st) {
+                $offset = min(6, $idx);
+                $tgl = date('Y-m-d', strtotime($baseDate . " +{$offset} days"));
+                $history[$pid][] = ['peserta_id' => $pid, 'tanggal' => $tgl, 'status_kehadiran' => $st];
+            }
+            $touched[$pid] = true;
+        }
+        foreach (array_keys($touched) as $pid) {
+            if (!empty($history[$pid])) {
+                usort($history[$pid], function($a, $b) {
+                    return strcmp($a['tanggal'], $b['tanggal']);
+                });
+            }
+        }
+    }
+
     public function trainEwsMlModel() {
-        // 1. Kumpulkan seluruh riwayat absensi kronologis untuk membentuk dataset latih temporal
+        // 1. Kumpulkan seluruh riwayat absensi harian + mingguan kronologis untuk dataset latih temporal
         $allHistory = [];
         $resA = $this->conn->query(
             "SELECT peserta_id, tanggal, status_kehadiran
@@ -1834,6 +2265,7 @@ class PpgModel {
                 $allHistory[(int)$a['peserta_id']][] = $a;
             }
         }
+        $this->appendWeeklyAttendanceHistory($allHistory, 0, null);
 
         // 2. Kumpulkan peserta yang pernah dikonfirmasi bermasalah kehadiran oleh BK / pengajar
         $bkConfirmed = [];
@@ -2053,7 +2485,7 @@ class PpgModel {
             return ['items' => [], 'summary' => ['khusus' => 0, 'waspada' => 0, 'aman' => 0, 'synced_bk' => 0], 'model' => $modelState];
         }
 
-        // Ambil riwayat absensi kronologis per peserta dalam rentang hari
+        // Ambil riwayat absensi harian + mingguan kronologis per peserta dalam rentang hari
         $history = [];
         $resA = $this->conn->query(
             "SELECT peserta_id, tanggal, status_kehadiran
@@ -2069,6 +2501,7 @@ class PpgModel {
                 }
             }
         }
+        $this->appendWeeklyAttendanceHistory($history, $days, $pesertaMap);
 
         // Cek peserta yang sudah punya catatan BK terbuka (baru/dipantau) kategori kehadiran
         $openBkMap = [];
@@ -2532,6 +2965,20 @@ class PpgModel {
         $absRow = $stmtAbs->get_result()->fetch_assoc();
         $totalAbs = (int)($absRow['total'] ?? 0);
         $hadirAbs = (int)($absRow['hadir'] ?? 0);
+
+        // Gabungkan juga dari rekap absensi mingguan bulan ini
+        $stmtWk = $this->conn->prepare(
+            "SELECT COALESCE(SUM(jumlah_hadir + jumlah_izin + jumlah_sakit + jumlah_alfa), 0) AS total,
+                    COALESCE(SUM(jumlah_hadir), 0) AS hadir
+             FROM ppg_absensi_mingguan
+             WHERE DATE_FORMAT(minggu_selesai, '%Y-%m') = ? OR DATE_FORMAT(minggu_mulai, '%Y-%m') = ?"
+        );
+        $stmtWk->bind_param("ss", $bulanIni, $bulanIni);
+        $stmtWk->execute();
+        $wkRow = $stmtWk->get_result()->fetch_assoc();
+        $totalAbs += (int)($wkRow['total'] ?? 0);
+        $hadirAbs += (int)($wkRow['hadir'] ?? 0);
+
         $stats['total_absensi_bulan_ini'] = $totalAbs;
         $stats['persen_hadir_bulan_ini'] = $totalAbs > 0 ? round(($hadirAbs / $totalAbs) * 100, 1) : 0;
 

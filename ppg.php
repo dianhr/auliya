@@ -30,9 +30,16 @@ if ($ppg->isLoggedIn()) {
 
 $csrfToken = $ppg->generateCSRFToken();
 $loginError = '';
+$daftarKelasLogin = $ppg->getAllActiveJadwalPublic();
+$selectedLoginKelas = isset($_POST['jadwal_id']) ? (int)$_POST['jadwal_id'] : 0;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ppg_login'])) {
-    $res = $ppg->login($_POST['username'] ?? '', $_POST['password'] ?? '', $_POST['csrf_token'] ?? '');
+    $res = $ppg->login(
+        $_POST['username'] ?? '',
+        $_POST['password'] ?? '',
+        $_POST['csrf_token'] ?? '',
+        $selectedLoginKelas
+    );
     if ($res['success']) {
         header("Location: " . $ppg->defaultPortalUrl());
         exit;
@@ -293,6 +300,26 @@ ppgRenderHead('Portal PPG — Pondok Pesantren Pendidikan Remaja Auliya', '#0f4c
                             </button>
                         </div>
                     </div>
+                    <?php if (!empty($daftarKelasLogin)): ?>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold d-flex justify-content-between align-items-center" style="color: #0f4c3a;">
+                            <span><i class="fas fa-chalkboard-user me-1 text-warning"></i>Mengajar di Kelas Mana?</span>
+                            <span class="badge bg-success bg-opacity-10 text-success fw-normal" style="font-size: 10px;">Khusus Pengajar</span>
+                        </label>
+                        <div class="input-group pesantren-input-group">
+                            <span class="input-group-text"><i class="fas fa-school"></i></span>
+                            <select name="jadwal_id" class="form-select">
+                                <option value="0">-- Otomatis / Sesuai Kelas Ampu --</option>
+                                <?php foreach ($daftarKelasLogin as $kl): ?>
+                                    <option value="<?= (int)$kl['id'] ?>" <?= $selectedLoginKelas === (int)$kl['id'] ? 'selected' : '' ?>>
+                                        <?= $ppg->escape($kl['nama_kelas']) ?> (<?= PpgController::jenjangLabel($kl['jenjang']) ?>)
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <small class="text-muted" style="font-size: 11px;">Pilih kelas yang akan diajar sesi ini (Admin/BK biarkan otomatis).</small>
+                    </div>
+                    <?php endif; ?>
                     <button type="submit" name="ppg_login" class="btn btn-pesantren w-100 mt-1">
                         <i class="fas fa-door-open me-2"></i>Masuk Portal PPG
                     </button>

@@ -17,7 +17,7 @@ $dtWkEnd->modify('+6 days');
 $mingguSelesai = $dtWkEnd->format('Y-m-d');
 
 $kelasListAbs = $ppg->getJadwalForCurrentUser();
-$selectedKelasAbs = isset($_GET['jadwal_id']) ? (int)$_GET['jadwal_id'] : 0;
+$selectedKelasAbs = isset($_GET['jadwal_id']) ? (int)$_GET['jadwal_id'] : $ppg->getActiveJadwalId();
 $validAbsIds = array_map(function($k) { return (int)$k['id']; }, $kelasListAbs);
 if (!in_array($selectedKelasAbs, $validAbsIds, true)) {
     $selectedKelasAbs = !empty($validAbsIds) ? $validAbsIds[0] : 0;

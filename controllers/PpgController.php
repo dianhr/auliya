@@ -180,15 +180,75 @@ class PpgController {
         return 0;
     }
 
+    public function getActiveJadwalId() {
+        return isset($_SESSION['ppg_active_jadwal_id']) ? (int)$_SESSION['ppg_active_jadwal_id'] : 0;
+    }
+
+    public function setActiveJadwalId($jadwalId) {
+        $jid = (int)$jadwalId;
+        if ($jid <= 0) {
+            unset($_SESSION['ppg_active_jadwal_id']);
+            return 0;
+        }
+        $row = $this->model->getJadwalById($jid);
+        if ($row && (int)($row['aktif'] ?? 1) === 1) {
+            $_SESSION['ppg_active_jadwal_id'] = $jid;
+            return $jid;
+        }
+        return 0;
+    }
+
+    public function switchActiveJadwal($post) {
+        if (!$this->isLoggedIn()) {
+            return ['success' => false, 'message' => 'Sesi login berakhir.'];
+        }
+        if (!$this->verifyCSRFToken($post['csrf_token'] ?? '')) {
+            return ['success' => false, 'message' => 'Token keamanan tidak valid.'];
+        }
+        $jid = isset($post['jadwal_id']) ? (int)$post['jadwal_id'] : 0;
+        if ($jid <= 0) {
+            unset($_SESSION['ppg_active_jadwal_id']);
+            return ['success' => true, 'jadwal_id' => 0, 'message' => 'Kelas aktif dikembalikan ke default kelas ampu.'];
+        }
+        $saved = $this->setActiveJadwalId($jid);
+        if ($saved > 0) {
+            $row = $this->model->getJadwalById($saved);
+            $nama = $row ? $row['nama_kelas'] : ('Kelas #' . $saved);
+            return ['success' => true, 'jadwal_id' => $saved, 'message' => "Kelas mengajar aktif diganti ke {$nama}."];
+        }
+        return ['success' => false, 'message' => 'Kelas yang dipilih tidak ditemukan atau tidak aktif.'];
+    }
+
     public function getJadwalForCurrentUser() {
         if (!$this->isScopedToOwnClasses()) {
             return $this->model->getJadwal();
         }
         $pid = $this->currentPengajarId();
-        if ($pid <= 0) {
-            return [];
+        $list = $pid > 0 ? $this->model->getJadwal('', $pid) : [];
+        $activeJid = $this->getActiveJadwalId();
+        if ($activeJid > 0) {
+            $exists = false;
+            foreach ($list as $item) {
+                if ((int)$item['id'] === $activeJid) {
+                    $exists = true;
+                    break;
+                }
+            }
+            if (!$exists) {
+                $allActive = $this->model->getJadwal('', 0, true);
+                foreach ($allActive as $a) {
+                    if ((int)$a['id'] === $activeJid) {
+                        array_unshift($list, $a);
+                        break;
+                    }
+                }
+            }
         }
-        return $this->model->getJadwal('', $pid);
+        return $list;
+    }
+
+    public function getAllActiveJadwalPublic() {
+        return $this->model->getJadwal('', 0, true);
     }
 
     public static function roleLabel($role) {
@@ -235,7 +295,7 @@ class PpgController {
         return $map[$status] ?? 'bg-secondary';
     }
 
-    public function login($username, $password, $csrfToken) {
+    public function login($username, $password, $csrfToken, $jadwalId = 0) {
         if (!$this->verifyCSRFToken($csrfToken)) {
             return ['success' => false, 'message' => 'Token keamanan tidak valid. Silakan muat ulang halaman.'];
         }
@@ -255,6 +315,7 @@ class PpgController {
             }
             $_SESSION['ppg_logged_in'] = true;
             $_SESSION['ppg_user'] = $user;
+            $this->setActiveJadwalId((int)$jadwalId);
             return ['success' => true, 'message' => 'Login berhasil!'];
         }
 
@@ -269,7 +330,7 @@ class PpgController {
     }
 
     public function logout() {
-        unset($_SESSION['ppg_logged_in'], $_SESSION['ppg_user'], $_SESSION['ppg_csrf_token']);
+        unset($_SESSION['ppg_logged_in'], $_SESSION['ppg_user'], $_SESSION['ppg_csrf_token'], $_SESSION['ppg_active_jadwal_id']);
         header("Location: ppg.php");
         exit;
     }
@@ -399,7 +460,7 @@ class PpgController {
     }
 
     public function addKelompok($post) {
-        if (!$this->hasPermission('peserta')) {
+        if (!$this->hasPermission('peserta') && !$this->hasPermission('absensi_input') && !$this->hasPermission('kurikulum_capaian')) {
             return ['success' => false, 'message' => 'Akses ditolak.'];
         }
         if (!$this->verifyCSRFToken($post['csrf_token'] ?? '')) {
@@ -503,7 +564,10 @@ class PpgController {
     }
 
     public function savePeserta($post, $files = []) {
-        if (!$this->hasPermission('peserta')) {
+        $canManagePeserta = $this->hasPermission('peserta')
+            || $this->hasPermission('absensi_input')
+            || $this->hasPermission('kurikulum_capaian');
+        if (!$canManagePeserta) {
             return ['success' => false, 'message' => 'Akses ditolak. Role Anda tidak memiliki izin mengelola peserta.'];
         }
         if (!$this->verifyCSRFToken($post['csrf_token'] ?? '')) {
@@ -515,6 +579,25 @@ class PpgController {
             return ['success' => false, 'message' => 'Nama lengkap peserta wajib diisi.'];
         }
 
+        // Jika role pengajar (scoped), validasi akses edit hanya untuk murid di kelasnya
+        $autoEnrollJadwalId = isset($post['auto_enroll_jadwal_id']) ? (int)$post['auto_enroll_jadwal_id'] : 0;
+        if ($this->isScopedToOwnClasses()) {
+            $myKelas = $this->getJadwalForCurrentUser();
+            $myKelasIds = array_map(function($k) { return (int)$k['id']; }, $myKelas);
+            if ($id > 0) {
+                $allowedPids = [];
+                foreach ($myKelasIds as $kid) {
+                    $allowedPids = array_merge($allowedPids, $this->model->getKelasAnggotaIds($kid));
+                }
+                if (!in_array($id, $allowedPids, true)) {
+                    return ['success' => false, 'message' => 'Akses ditolak. Anda hanya dapat mengedit murid di kelas yang Anda ampu.'];
+                }
+            }
+            if ($autoEnrollJadwalId > 0 && !in_array($autoEnrollJadwalId, $myKelasIds, true)) {
+                $autoEnrollJadwalId = !empty($myKelasIds) ? $myKelasIds[0] : 0;
+            }
+        }
+
         $existing = $id > 0 ? $this->model->getPesertaById($id) : null;
         $oldFoto = $existing['foto'] ?? null;
         $fotoResult = $this->savePesertaFoto($post, $files, $oldFoto);
@@ -522,11 +605,14 @@ class PpgController {
             return ['success' => false, 'message' => $fotoResult['error']];
         }
 
-        // Jenjang otomatis diisi saat siswa di-enroll ke kelas (Setting PPG Langkah 3)
+        // Jenjang otomatis diisi saat siswa di-enroll ke kelas (atau mengikuti kelas pengajar saat tambah baru)
+        $enrollKelasRow = ($id === 0 && $autoEnrollJadwalId > 0) ? $this->model->getJadwalById($autoEnrollJadwalId) : null;
         if (!empty($post['jenjang']) && in_array($post['jenjang'], PpgModel::validJenjangList(false), true)) {
             $jenjang = $post['jenjang'];
         } elseif ($existing && isset($existing['jenjang'])) {
             $jenjang = (string)$existing['jenjang'];
+        } elseif ($enrollKelasRow && !empty($enrollKelasRow['jenjang']) && $enrollKelasRow['jenjang'] !== 'semua') {
+            $jenjang = (string)$enrollKelasRow['jenjang'];
         } else {
             $jenjang = '';
         }
@@ -549,7 +635,14 @@ class PpgController {
             'catatan' => trim($post['catatan'] ?? ''),
         ];
 
-        if ($this->model->savePeserta($data, $id)) {
+        $savedId = $this->model->savePeserta($data, $id);
+        if ($savedId) {
+            // Jika tambah murid baru dari Portal Pengajar, otomatis enroll ke kelas yang dipilih
+            if ($id === 0 && $autoEnrollJadwalId > 0 && is_int($savedId) && $savedId > 0) {
+                $curIds = $this->model->getKelasAnggotaIds($autoEnrollJadwalId);
+                $curIds[] = $savedId;
+                $this->model->saveMappingAnggota($autoEnrollJadwalId, array_values(array_unique($curIds)));
+            }
             return ['success' => true, 'message' => $id > 0 ? 'Data peserta PPG berhasil diperbarui.' : 'Peserta PPG baru berhasil ditambahkan.'];
         }
         return ['success' => false, 'message' => 'Gagal menyimpan data peserta PPG.'];
@@ -824,6 +917,283 @@ class PpgController {
         return $this->model->deleteJadwal((int)$id);
     }
 
+    // ==================== EKSTRAKURIKULER (ESKUL) ====================
+
+    public function getEskulList() {
+        return $this->model->getEskulList();
+    }
+
+    public function addEskulMaster($post) {
+        if (!$this->isLoggedIn()) {
+            return ['success' => false, 'message' => 'Akses ditolak.'];
+        }
+        if (!$this->verifyCSRFToken($post['csrf_token'] ?? '')) {
+            return ['success' => false, 'message' => 'Token keamanan tidak valid.'];
+        }
+        $nama = trim((string)($post['nama_eskul'] ?? ''));
+        if ($nama === '') {
+            return ['success' => false, 'message' => 'Nama ekstrakurikuler tidak boleh kosong.'];
+        }
+        if (strlen($nama) > 120) {
+            $nama = substr($nama, 0, 120);
+        }
+        if ($this->model->addEskulMaster($nama)) {
+            return [
+                'success' => true,
+                'nama_eskul' => $nama,
+                'list' => $this->model->getEskulList(),
+                'message' => "Ekstrakurikuler '{$nama}' berhasil ditambahkan.",
+            ];
+        }
+        return ['success' => false, 'message' => 'Gagal menambahkan nama ekstrakurikuler.'];
+    }
+
+    public function getEskulLaporanSaya() {
+        $user = $this->currentUser();
+        $uname = $this->isScopedToOwnClasses() ? ($user['username'] ?? '') : '';
+        return $this->model->getEskulLaporan($uname, 30);
+    }
+
+    public function saveEskulLaporan($post) {
+        if (!$this->isLoggedIn()) {
+            return ['success' => false, 'message' => 'Akses ditolak.'];
+        }
+        if (!$this->verifyCSRFToken($post['csrf_token'] ?? '')) {
+            return ['success' => false, 'message' => 'Token keamanan tidak valid.'];
+        }
+        $tanggal = trim((string)($post['tanggal'] ?? date('Y-m-d')));
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal)) $tanggal = date('Y-m-d');
+        $eskulNama = trim((string)($post['eskul_nama'] ?? ''));
+        $deskripsi = trim((string)($post['deskripsi'] ?? ''));
+        if ($eskulNama === '' || $deskripsi === '') {
+            return ['success' => false, 'message' => 'Nama ekstrakurikuler dan uraian kegiatan wajib diisi.'];
+        }
+
+        $user = $this->currentUser();
+        $data = [
+            'tanggal' => $tanggal,
+            'eskul_nama' => $eskulNama,
+            'jadwal_id' => isset($post['jadwal_id']) ? (int)$post['jadwal_id'] : 0,
+            'jumlah_peserta' => isset($post['jumlah_peserta']) ? max(0, (int)$post['jumlah_peserta']) : 0,
+            'tempat' => trim((string)($post['tempat'] ?? '')),
+            'deskripsi' => $deskripsi,
+            'hasil_catatan' => trim((string)($post['hasil_catatan'] ?? '')),
+            'dicatat_oleh' => $user['username'] ?? 'pengajar',
+            'nama_pelapor' => $user['nama_lengkap'] ?? ($user['username'] ?? 'Pengajar'),
+        ];
+
+        if ($this->model->saveEskulLaporan($data)) {
+            return ['success' => true, 'message' => "Laporan kegiatan ekstrakurikuler '{$eskulNama}' berhasil disimpan."];
+        }
+        return ['success' => false, 'message' => 'Gagal menyimpan laporan ekstrakurikuler.'];
+    }
+
+    public function deleteEskulLaporan($id) {
+        if (!$this->isLoggedIn()) return false;
+        $user = $this->currentUser();
+        $uname = $this->isScopedToOwnClasses() ? ($user['username'] ?? '') : '';
+        return $this->model->deleteEskulLaporan((int)$id, $uname);
+    }
+
+    // ==================== USULAN MATERI MUSYAWAROH ====================
+
+    public static function musyawarohKategoriList() {
+        return [
+            'kurikulum' => 'Kurikulum & Materi',
+            'santri' => 'Pembinaan Santri',
+            'kegiatan' => 'Kegiatan & Ekstrakurikuler',
+            'sarpras' => 'Sarana & Prasarana',
+            'pengajar' => 'Pengajar & Jadwal',
+            'lainnya' => 'Lainnya',
+        ];
+    }
+
+    public static function musyawarohKategoriLabel($kode) {
+        $map = self::musyawarohKategoriList();
+        return $map[$kode] ?? ucfirst((string)$kode);
+    }
+
+    public static function musyawarohStatusLabel($status) {
+        $map = [
+            'baru' => 'Usulan Baru',
+            'diagendakan' => 'Diagendakan Forum',
+            'dibahas' => 'Sedang Dibahas',
+            'selesai' => 'Diputuskan / Selesai',
+            'ditunda' => 'Ditunda',
+        ];
+        return $map[$status] ?? ucfirst((string)$status);
+    }
+
+    public static function musyawarohStatusBadge($status) {
+        $map = [
+            'baru' => 'bg-warning text-dark',
+            'diagendakan' => 'bg-primary',
+            'dibahas' => 'bg-info text-dark',
+            'selesai' => 'bg-success',
+            'ditunda' => 'bg-secondary',
+        ];
+        return $map[$status] ?? 'bg-secondary';
+    }
+
+    public static function musyawarohPrioritasBadge($prio) {
+        if ($prio === 'tinggi') return 'bg-danger';
+        if ($prio === 'rendah') return 'bg-light text-dark border';
+        return 'bg-warning bg-opacity-25 text-dark border border-warning-subtle';
+    }
+
+    public function getMusyawarohUsulan($status = '', $kategori = '', $search = '', $onlyMine = false) {
+        $uname = '';
+        if ($onlyMine) {
+            $user = $this->currentUser();
+            $uname = $user['username'] ?? '';
+        }
+        return $this->model->getMusyawarohUsulan($status, $kategori, $search, $uname);
+    }
+
+    public function getMusyawarohSummary() {
+        return $this->model->getMusyawarohSummary();
+    }
+
+    public function saveMusyawarohUsulan($post) {
+        if (!$this->isLoggedIn()) {
+            return ['success' => false, 'message' => 'Akses ditolak.'];
+        }
+        if (!$this->verifyCSRFToken($post['csrf_token'] ?? '')) {
+            return ['success' => false, 'message' => 'Token keamanan tidak valid.'];
+        }
+        $judul = trim((string)($post['judul_usulan'] ?? ''));
+        $uraian = trim((string)($post['uraian_usulan'] ?? ''));
+        if ($judul === '' || $uraian === '') {
+            return ['success' => false, 'message' => 'Judul usulan dan uraian materi musyawaroh wajib diisi.'];
+        }
+        $validKat = array_keys(self::musyawarohKategoriList());
+        $kat = in_array($post['kategori'] ?? '', $validKat, true) ? $post['kategori'] : 'kurikulum';
+        $prio = in_array($post['prioritas'] ?? '', ['rendah', 'sedang', 'tinggi'], true) ? $post['prioritas'] : 'sedang';
+        $tgl = trim((string)($post['tanggal_usulan'] ?? date('Y-m-d')));
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $tgl)) $tgl = date('Y-m-d');
+
+        $user = $this->currentUser();
+        $data = [
+            'tanggal_usulan' => $tgl,
+            'periode_musyawaroh' => trim((string)($post['periode_musyawaroh'] ?? '')),
+            'kategori' => $kat,
+            'prioritas' => $prio,
+            'jadwal_id' => isset($post['jadwal_id']) ? (int)$post['jadwal_id'] : 0,
+            'judul_usulan' => $judul,
+            'uraian_usulan' => $uraian,
+            'solusi_saran' => trim((string)($post['solusi_saran'] ?? '')),
+            'pengusul_username' => $user['username'] ?? 'pengajar',
+            'pengusul_nama' => $user['nama_lengkap'] ?? ($user['username'] ?? 'Pengajar'),
+        ];
+        if ($this->model->saveMusyawarohUsulan($data)) {
+            return ['success' => true, 'message' => 'Usulan materi musyawaroh berhasil dikirim ke Admin PPG.'];
+        }
+        return ['success' => false, 'message' => 'Gagal menyimpan usulan musyawaroh.'];
+    }
+
+    public function updateMusyawarohKeputusan($post) {
+        if (!$this->isAdminPpg() && !$this->hasPermission('dashboard')) {
+            return ['success' => false, 'message' => 'Akses ditolak. Hanya Admin PPG yang dapat memproses keputusan musyawaroh.'];
+        }
+        if (!$this->verifyCSRFToken($post['csrf_token'] ?? '')) {
+            return ['success' => false, 'message' => 'Token keamanan tidak valid.'];
+        }
+        $id = isset($post['id']) ? (int)$post['id'] : 0;
+        if ($id <= 0) {
+            return ['success' => false, 'message' => 'Data usulan tidak valid.'];
+        }
+        $validStatus = ['baru', 'diagendakan', 'dibahas', 'selesai', 'ditunda'];
+        $status = in_array($post['status'] ?? '', $validStatus, true) ? $post['status'] : 'diagendakan';
+        $periode = trim((string)($post['periode_musyawaroh'] ?? ''));
+        $keputusan = trim((string)($post['keputusan_musyawaroh'] ?? ''));
+        $user = $this->currentUser();
+        $oleh = $user['nama_lengkap'] ?? ($user['username'] ?? 'Admin PPG');
+
+        if ($this->model->updateMusyawarohKeputusan($id, $status, $periode, $keputusan, $oleh)) {
+            return ['success' => true, 'message' => 'Status & keputusan musyawaroh berhasil disimpan.'];
+        }
+        return ['success' => false, 'message' => 'Gagal memperbarui usulan musyawaroh.'];
+    }
+
+    public function deleteMusyawarohUsulan($id) {
+        if (!$this->isLoggedIn()) return false;
+        if ($this->isAdminPpg() || $this->hasPermission('dashboard')) {
+            return $this->model->deleteMusyawarohUsulan((int)$id, '');
+        }
+        $user = $this->currentUser();
+        return $this->model->deleteMusyawarohUsulan((int)$id, $user['username'] ?? '');
+    }
+
+    // ==================== NAIK KELAS / TAHUN AJARAN ====================
+
+    public static function nextJenjangKode($jenjang) {
+        $order = ['paud','sd_1','sd_2','sd_3','sd_4','sd_5','sd_6','smp_7','smp_8','smp_9','sma_10','sma_11','sma_12','remaja','pra_nikah'];
+        $idx = array_search((string)$jenjang, $order, true);
+        if ($idx === false) return '';
+        return isset($order[$idx + 1]) ? $order[$idx + 1] : 'lulus';
+    }
+
+    public function getRiwayatNaikKelas($limit = 20) {
+        return $this->model->getRiwayatNaikKelas($limit);
+    }
+
+    public function prosesNaikKelas($post) {
+        $canPromote = $this->isAdminPpg()
+            || $this->hasPermission('mapping')
+            || $this->hasPermission('absensi_input')
+            || $this->hasPermission('kurikulum_capaian');
+        if (!$canPromote) {
+            return ['success' => false, 'message' => 'Akses ditolak. Anda tidak memiliki izin memproses kenaikan kelas.'];
+        }
+        if (!$this->verifyCSRFToken($post['csrf_token'] ?? '')) {
+            return ['success' => false, 'message' => 'Token keamanan tidak valid.'];
+        }
+        $dariId = isset($post['dari_jadwal_id']) ? (int)$post['dari_jadwal_id'] : 0;
+        $keId = isset($post['ke_jadwal_id']) ? (int)$post['ke_jadwal_id'] : 0;
+        $aksi = ($post['aksi_naik'] ?? 'naik_kelas') === 'lulus' ? 'lulus' : 'naik_kelas';
+        $hapusAsal = !empty($post['hapus_dari_asal']);
+        $tahunAjaran = trim((string)($post['tahun_ajaran'] ?? (date('Y') . '/' . (date('Y') + 1))));
+        $catatan = trim((string)($post['catatan'] ?? ''));
+        $rawIds = isset($post['peserta_ids']) && is_array($post['peserta_ids']) ? $post['peserta_ids'] : [];
+        $pesertaIds = array_values(array_unique(array_filter(array_map('intval', $rawIds), function($v) { return $v > 0; })));
+
+        if ($dariId <= 0) {
+            return ['success' => false, 'message' => 'Pilih Kelas Asal terlebih dahulu.'];
+        }
+
+        // Jika role pengajar (scoped), pastikan hanya boleh menaikkan murid dari kelas yang diampunya sendiri
+        if ($this->isScopedToOwnClasses()) {
+            $myKelas = $this->getJadwalForCurrentUser();
+            $myKelasIds = array_map(function($k) { return (int)$k['id']; }, $myKelas);
+            if (!in_array($dariId, $myKelasIds, true)) {
+                return ['success' => false, 'message' => 'Akses ditolak. Anda hanya dapat menaikkan murid dari kelas yang Anda ampu.'];
+            }
+            $allowedAnggota = $this->model->getKelasAnggotaIds($dariId);
+            $pesertaIds = array_values(array_intersect($pesertaIds, $allowedAnggota));
+        }
+
+        if (empty($pesertaIds)) {
+            return ['success' => false, 'message' => 'Pilih minimal 1 siswa yang akan dinaikkan kelas / diluluskan.'];
+        }
+        if ($aksi === 'naik_kelas') {
+            if ($keId <= 0) {
+                return ['success' => false, 'message' => 'Pilih Kelas Tujuan terlebih dahulu.'];
+            }
+            if ($keId === $dariId) {
+                return ['success' => false, 'message' => 'Kelas Tujuan tidak boleh sama dengan Kelas Asal.'];
+            }
+        }
+
+        $user = $this->currentUser();
+        $oleh = $user['nama_lengkap'] ?? ($user['username'] ?? 'pengajar');
+        $cnt = $this->model->prosesNaikKelas($dariId, $keId, $pesertaIds, $aksi, $hapusAsal, $tahunAjaran, $catatan, $oleh);
+        if ($cnt > 0) {
+            $lbl = $aksi === 'lulus' ? 'diluluskan' : 'berhasil dinaikkan kelas';
+            return ['success' => true, 'message' => "{$cnt} murid {$lbl} untuk Tahun Ajaran {$tahunAjaran}."];
+        }
+        return ['success' => false, 'message' => 'Gagal memproses kenaikan kelas.'];
+    }
+
     // ==================== MAPPING KELAS & ANGGOTA ====================
 
     public function getJadwalById($id) {
@@ -893,7 +1263,10 @@ class PpgController {
     }
 
     public function saveMappingAnggota($post) {
-        if (!$this->hasPermission('mapping')) {
+        $canEnroll = $this->hasPermission('mapping')
+            || $this->hasPermission('absensi_input')
+            || $this->hasPermission('kurikulum_capaian');
+        if (!$canEnroll) {
             return ['success' => false, 'message' => 'Akses ditolak. Role Anda tidak memiliki izin mapping anggota kelas.'];
         }
         if (!$this->verifyCSRFToken($post['csrf_token'] ?? '')) {
@@ -903,10 +1276,17 @@ class PpgController {
         if ($jadwalId <= 0) {
             return ['success' => false, 'message' => 'Pilih kelas terlebih dahulu.'];
         }
+        if ($this->isScopedToOwnClasses()) {
+            $myKelas = $this->getJadwalForCurrentUser();
+            $myKelasIds = array_map(function($k) { return (int)$k['id']; }, $myKelas);
+            if (!in_array($jadwalId, $myKelasIds, true)) {
+                return ['success' => false, 'message' => 'Akses ditolak. Anda hanya dapat melakukan enroll siswa di kelas yang Anda ampu.'];
+            }
+        }
         $pesertaIds = isset($post['peserta_ids']) && is_array($post['peserta_ids']) ? $post['peserta_ids'] : [];
         if ($this->model->saveMappingAnggota($jadwalId, $pesertaIds)) {
             $jml = count($pesertaIds);
-            return ['success' => true, 'message' => "Mapping anggota kelas berhasil disimpan ({$jml} murid)."];
+            return ['success' => true, 'message' => "Enroll anggota kelas berhasil disimpan ({$jml} murid)."];
         }
         return ['success' => false, 'message' => 'Gagal menyimpan mapping anggota kelas.'];
     }
@@ -1015,6 +1395,35 @@ class PpgController {
         return $this->model->getKurikulumMateri($jenjang, $kategori, $onlyActive);
     }
 
+    public function getMateriKategoriList() {
+        return $this->model->getMateriKategoriList();
+    }
+
+    public function addMateriKategori($post) {
+        if (!$this->hasPermission('kurikulum_materi')) {
+            return ['success' => false, 'message' => 'Akses ditolak. Role Anda tidak memiliki izin mengelola materi kurikulum.'];
+        }
+        if (!$this->verifyCSRFToken($post['csrf_token'] ?? '')) {
+            return ['success' => false, 'message' => 'Token keamanan tidak valid.'];
+        }
+        $nama = trim((string)($post['nama_kategori'] ?? ''));
+        if ($nama === '') {
+            return ['success' => false, 'message' => 'Nama kategori materi tidak boleh kosong.'];
+        }
+        if (strlen($nama) > 80) {
+            $nama = substr($nama, 0, 80);
+        }
+        if ($this->model->addMateriKategori($nama)) {
+            return [
+                'success' => true,
+                'nama_kategori' => $nama,
+                'list' => $this->model->getMateriKategoriList(),
+                'message' => "Kategori '{$nama}' berhasil ditambahkan.",
+            ];
+        }
+        return ['success' => false, 'message' => 'Gagal menambahkan kategori materi.'];
+    }
+
     public function saveKurikulumMateri($post) {
         if (!$this->hasPermission('kurikulum_materi')) {
             return ['success' => false, 'message' => 'Akses ditolak. Role Anda tidak memiliki izin mengelola materi kurikulum.'];
@@ -1033,9 +1442,12 @@ class PpgController {
             return ['success' => false, 'message' => 'Jumlah halaman minimal 1.'];
         }
 
-        $kategori = in_array($post['kategori'] ?? '', ['hadist', 'alquran', 'materi_kelas', 'lainnya'], true)
-            ? $post['kategori']
-            : 'hadist';
+        $kategori = trim((string)($post['kategori'] ?? 'hadist'));
+        if ($kategori === '') $kategori = 'hadist';
+        if (strlen($kategori) > 80) $kategori = substr($kategori, 0, 80);
+        if (!in_array($kategori, ['hadist', 'alquran', 'materi_kelas', 'lainnya'], true)) {
+            $this->model->addMateriKategori($kategori);
+        }
         $jenjang = in_array($post['jenjang'] ?? '', PpgModel::validJenjangList(true), true)
             ? $post['jenjang']
             : 'semua';
