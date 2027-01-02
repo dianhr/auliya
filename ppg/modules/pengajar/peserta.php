@@ -119,7 +119,8 @@ $enrollPayload = $selectedKelasRow ? [
         <div class="pg-student-card">
             <div class="d-flex align-items-center gap-3">
                 <?php if (!empty($p['foto'])): ?>
-                    <img src="<?= $ppg->escape($p['foto']) ?>" alt="Foto" width="52" height="52"
+                    <img src="<?= $ppg->escape(PpgController::pesertaThumbUrl($p['foto'])) ?>" alt="Foto" width="52" height="52"
+                         loading="lazy" decoding="async"
                          class="rounded-3 border border-2 border-warning flex-shrink-0"
                          style="object-fit: cover; cursor: zoom-in;"
                          onclick='previewPesertaFoto(<?= json_encode($p["foto"]) ?>, <?= json_encode($p["nama_lengkap"]) ?>)'>
@@ -288,7 +289,8 @@ $enrollPayload = $selectedKelasRow ? [
                                     <option value="<?= $ppg->escape($kl) ?>"><?= $ppg->escape($kl) ?></option>
                                 <?php endforeach; ?>
                             </select>
-                            <button type="button" class="btn btn-outline-success" onclick="toggleInlineKelompok()"><i class="fas fa-plus"></i></button>
+                            <button type="button" class="btn btn-outline-success" onclick="toggleInlineKelompok()" title="Tambah Kelompok Baru"><i class="fas fa-plus"></i></button>
+                            <button type="button" class="btn btn-outline-danger" id="btnDeleteKelompok" onclick="deleteSelectedKelompok()" title="Hapus Kelompok Terpilih"><i class="fas fa-trash"></i></button>
                         </div>
                         <div id="inlineKelompokWrap" class="mt-2 p-2 border rounded bg-light d-none">
                             <div class="input-group input-group-sm">

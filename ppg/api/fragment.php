@@ -67,6 +67,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $res = $ppg->addKelompok($_POST);
         spaJson($res);
     }
+    if (isset($_POST['delete_kelompok'])) {
+        $res = $ppg->deleteKelompok($_POST);
+        spaJson($res);
+    }
     if (isset($_POST['save_pengajar'])) {
         $res = $ppg->savePengajar($_POST);
         $res['reload_query'] = 'page=setting_ppg&step=3';
@@ -219,6 +223,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (isset($_POST['update_musyawaroh_keputusan'])) {
         $res = $ppg->updateMusyawarohKeputusan($_POST);
         $res['reload_query'] = 'page=musyawaroh';
+        spaJson($res);
+    }
+    if (isset($_POST['toggle_musyawaroh_ceklis'])) {
+        $res = $ppg->toggleMusyawarohDikerjakan($_POST);
+        spaJson($res);
+    }
+    if (isset($_POST['save_musyawaroh_resume'])) {
+        $res = $ppg->saveMusyawarohResumeAdmin($_POST);
+        $bRet = urlencode($_POST['return_bulan'] ?? '');
+        $res['reload_query'] = 'page=laporan&tab=musyawaroh_ceklis' . ($bRet !== '' ? "&bulan={$bRet}" : '');
         spaJson($res);
     }
     if (isset($_POST['escalate_ews_bk'])) {

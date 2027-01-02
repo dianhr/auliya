@@ -1,6 +1,6 @@
 <?php
 class PpgModel {
-    const SCHEMA_VERSION = '2027-01-01-v2';
+    const SCHEMA_VERSION = '2027-01-01-v3';
     private $conn;
 
     public function __construct($db) {
@@ -421,6 +421,15 @@ class PpgModel {
             $this->conn->query("ALTER TABLE `ppg_capaian_materi` ADD COLUMN `halaman_selesai` TEXT NULL AFTER `halaman_dicapai`");
         }
 
+        // Migrasi kolom ceklis pelaksanaan hasil musyawaroh pada ppg_musyawaroh_usulan
+        $musyDoneCol = $this->conn->query("SHOW COLUMNS FROM `ppg_musyawaroh_usulan` LIKE 'is_dikerjakan'");
+        if ($musyDoneCol && $musyDoneCol->num_rows === 0) {
+            $this->conn->query("ALTER TABLE `ppg_musyawaroh_usulan` ADD COLUMN `is_dikerjakan` TINYINT(1) NOT NULL DEFAULT 0 AFTER `keputusan_musyawaroh`");
+            $this->conn->query("ALTER TABLE `ppg_musyawaroh_usulan` ADD COLUMN `dikerjakan_oleh` VARCHAR(120) NULL AFTER `is_dikerjakan`");
+            $this->conn->query("ALTER TABLE `ppg_musyawaroh_usulan` ADD COLUMN `dikerjakan_at` DATETIME NULL AFTER `dikerjakan_oleh`");
+            $this->conn->query("ALTER TABLE `ppg_musyawaroh_usulan` ADD COLUMN `catatan_pelaksanaan` TEXT NULL AFTER `dikerjakan_at`");
+        }
+
         // Indeks performa tambahan untuk query rekap, beranda & laporan (aman dijalankan sekali)
         $extraIndexes = [
             ['ppg_peserta', 'idx_ppg_peserta_status_jenjang', '(`status`, `jenjang`)'],
@@ -730,6 +739,24 @@ class PpgModel {
         $stmt = $this->conn->prepare("INSERT IGNORE INTO ppg_kelompok (nama_kelompok) VALUES (?)");
         $stmt->bind_param("s", $nama);
         return $stmt->execute();
+    }
+
+    public function deleteKelompok($nama) {
+        $nama = trim((string)$nama);
+        if ($nama === '') {
+            return false;
+        }
+        $stmt1 = $this->conn->prepare("DELETE FROM ppg_kelompok WHERE nama_kelompok = ?");
+        if ($stmt1) {
+            $stmt1->bind_param("s", $nama);
+            $stmt1->execute();
+        }
+        $stmt2 = $this->conn->prepare("UPDATE ppg_peserta SET kelompok = '' WHERE kelompok = ?");
+        if ($stmt2) {
+            $stmt2->bind_param("s", $nama);
+            $stmt2->execute();
+        }
+        return true;
     }
 
     public function getPesertaById($id) {
@@ -1632,6 +1659,98 @@ class PpgModel {
         return $stmt->execute() && $stmt->affected_rows > 0;
     }
 
+    public function getMusyawarohPeriodeList() {
+        $list = [];
+        $res = $this->conn->query("SELECT DISTINCT periode_musyawaroh FROM ppg_musyawaroh_usulan WHERE periode_musyawaroh IS NOT NULL AND TRIM(periode_musyawaroh) != '' ORDER BY id DESC");
+        if ($res) {
+            while ($r = $res->fetch_assoc()) {
+                $p = trim((string)($r['periode_musyawaroh'] ?? ''));
+                if ($p !== '') $list[] = $p;
+            }
+        }
+        return $list;
+    }
+
+    public function getMusyawarohCeklisList($periode = '', $bulan = '', $doneFilter = '') {
+        $sql = "SELECT m.*, j.nama_kelas
+                FROM ppg_musyawaroh_usulan m
+                LEFT JOIN ppg_jadwal j ON j.id = m.jadwal_id
+                WHERE 1=1";
+        $params = [];
+        $types = '';
+        if ($periode !== '') {
+            $sql .= " AND m.periode_musyawaroh = ?";
+            $params[] = $periode;
+            $types .= 's';
+        }
+        if ($bulan !== '' && preg_match('/^\d{4}-\d{2}$/', $bulan)) {
+            $sql .= " AND DATE_FORMAT(m.tanggal_usulan, '%Y-%m') = ?";
+            $params[] = $bulan;
+            $types .= 's';
+        }
+        if ($doneFilter === 'sudah') {
+            $sql .= " AND m.is_dikerjakan = 1";
+        } elseif ($doneFilter === 'belum') {
+            $sql .= " AND m.is_dikerjakan = 0";
+        }
+        $sql .= " ORDER BY m.is_dikerjakan ASC, FIELD(m.prioritas, 'tinggi', 'sedang', 'rendah'), m.tanggal_usulan DESC, m.id DESC LIMIT 300";
+        $stmt = $this->conn->prepare($sql);
+        if (!empty($params)) {
+            $stmt->bind_param($types, ...$params);
+        }
+        $stmt->execute();
+        $res = $stmt->get_result();
+        $rows = [];
+        while ($r = $res->fetch_assoc()) {
+            $rows[] = $r;
+        }
+        return $rows;
+    }
+
+    public function saveMusyawarohResumeAdmin($data) {
+        $stmt = $this->conn->prepare(
+            "INSERT INTO ppg_musyawaroh_usulan
+                (tanggal_usulan, periode_musyawaroh, kategori, prioritas, jadwal_id, judul_usulan, uraian_usulan, solusi_saran, status, keputusan_musyawaroh, is_dikerjakan, pengusul_username, pengusul_nama, dibahas_oleh, dibahas_at)
+             VALUES (?, ?, ?, ?, NULL, ?, ?, '', 'selesai', ?, 0, ?, ?, ?, NOW())"
+        );
+        $stmt->bind_param(
+            "ssssssssss",
+            $data['tanggal_usulan'],
+            $data['periode_musyawaroh'],
+            $data['kategori'],
+            $data['prioritas'],
+            $data['judul_usulan'],
+            $data['uraian_usulan'],
+            $data['keputusan_musyawaroh'],
+            $data['pengusul_username'],
+            $data['pengusul_nama'],
+            $data['dibahas_oleh']
+        );
+        return $stmt->execute();
+    }
+
+    public function toggleMusyawarohDikerjakan($id, $isDikerjakan, $catatanPelaksanaan, $oleh) {
+        $id = (int)$id;
+        if ($id <= 0) return false;
+        $done = $isDikerjakan ? 1 : 0;
+        if ($done === 1) {
+            $stmt = $this->conn->prepare(
+                "UPDATE ppg_musyawaroh_usulan
+                 SET is_dikerjakan = 1, dikerjakan_oleh = ?, dikerjakan_at = NOW(), catatan_pelaksanaan = ?
+                 WHERE id = ?"
+            );
+            $stmt->bind_param("ssi", $oleh, $catatanPelaksanaan, $id);
+        } else {
+            $stmt = $this->conn->prepare(
+                "UPDATE ppg_musyawaroh_usulan
+                 SET is_dikerjakan = 0, dikerjakan_oleh = NULL, dikerjakan_at = NULL, catatan_pelaksanaan = ?
+                 WHERE id = ?"
+            );
+            $stmt->bind_param("si", $catatanPelaksanaan, $id);
+        }
+        return $stmt->execute();
+    }
+
     // ==================== NAIK KELAS / TAHUN AJARAN ====================
 
     public function getRiwayatNaikKelas($limit = 20) {
@@ -2131,6 +2250,30 @@ class PpgModel {
     }
 
     // ==================== BERANDA: REKAP PER KELAS & EWS ML ====================
+
+    public function getJumlahSiswaPerJenjang() {
+        $sql = "SELECT COALESCE(NULLIF(TRIM(jenjang), ''), 'belum_diatur') AS jenjang,
+                       SUM(CASE WHEN jenis_kelamin = 'L' THEN 1 ELSE 0 END) AS laki,
+                       SUM(CASE WHEN jenis_kelamin = 'P' THEN 1 ELSE 0 END) AS perempuan,
+                       COUNT(*) AS total
+                FROM ppg_peserta
+                WHERE status = 'aktif'
+                GROUP BY COALESCE(NULLIF(TRIM(jenjang), ''), 'belum_diatur')
+                ORDER BY " . self::jenjangOrderSql("COALESCE(NULLIF(TRIM(jenjang), ''), 'belum_diatur')") . ", jenjang ASC";
+        $res = $this->conn->query($sql);
+        $rows = [];
+        if ($res) {
+            while ($r = $res->fetch_assoc()) {
+                $rows[] = [
+                    'jenjang' => $r['jenjang'],
+                    'laki' => (int)$r['laki'],
+                    'perempuan' => (int)$r['perempuan'],
+                    'total' => (int)$r['total'],
+                ];
+            }
+        }
+        return $rows;
+    }
 
     public function getAnalisisKehadiranBulanan($months = 6) {
         $months = in_array((int)$months, [6, 12], true) ? (int)$months : 6;

@@ -95,8 +95,8 @@ $kelompokList = $ppg->getKelompokList();
                             <td class="small text-muted"><?= $idx + 1 ?></td>
                             <td>
                                 <?php if (!empty($p['foto'])): ?>
-                                    <img src="<?= $ppg->escape($p['foto']) ?>" alt="Foto <?= $ppg->escape($p['nama_lengkap']) ?>"
-                                         width="44" height="44"
+                                    <img src="<?= $ppg->escape(PpgController::pesertaThumbUrl($p['foto'])) ?>" alt="Foto <?= $ppg->escape($p['nama_lengkap']) ?>"
+                                         width="44" height="44" loading="lazy" decoding="async"
                                          class="rounded-3 border border-2 border-success-subtle shadow-sm"
                                          style="object-fit: cover; cursor: zoom-in;"
                                          title="Klik untuk memperbesar foto"
@@ -316,6 +316,9 @@ $kelompokList = $ppg->getKelompokList();
                             </select>
                             <button type="button" class="btn btn-outline-success" onclick="toggleInlineKelompok()" title="Tambah Kelompok Baru">
                                 <i class="fas fa-plus"></i>
+                            </button>
+                            <button type="button" class="btn btn-outline-danger" id="btnDeleteKelompok" onclick="deleteSelectedKelompok()" title="Hapus Kelompok Terpilih">
+                                <i class="fas fa-trash"></i>
                             </button>
                         </div>
                         <div id="inlineKelompokWrap" class="mt-2 p-2 border rounded bg-light d-none">

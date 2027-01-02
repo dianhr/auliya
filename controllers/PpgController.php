@@ -493,22 +493,112 @@ class PpgController {
         return ['success' => false, 'message' => 'Gagal menambahkan kelompok.'];
     }
 
+    public function deleteKelompok($post) {
+        if (!$this->hasPermission('peserta') && !$this->hasPermission('absensi_input') && !$this->hasPermission('kurikulum_capaian')) {
+            return ['success' => false, 'message' => 'Akses ditolak.'];
+        }
+        if (!$this->verifyCSRFToken($post['csrf_token'] ?? '')) {
+            return ['success' => false, 'message' => 'Token keamanan tidak valid.'];
+        }
+        $nama = trim((string)($post['nama_kelompok'] ?? ''));
+        if ($nama === '') {
+            return ['success' => false, 'message' => 'Pilih kelompok yang akan dihapus terlebih dahulu.'];
+        }
+        if ($this->model->deleteKelompok($nama)) {
+            return [
+                'success' => true,
+                'deleted' => $nama,
+                'list' => $this->model->getKelompokList(),
+                'message' => "Kelompok '{$nama}' berhasil dihapus dari daftar.",
+            ];
+        }
+        return ['success' => false, 'message' => 'Gagal menghapus kelompok.'];
+    }
+
     public function getPeserta($jenjang = '', $status = '', $search = '') {
         return $this->model->getPeserta($jenjang, $status, $search);
+    }
+
+    private static function buildThumbFromFile($srcFullPath, $thumbFullPath, $size = 96) {
+        if (!function_exists('imagecreatefromstring') || !is_file($srcFullPath)) {
+            return false;
+        }
+        $bin = @file_get_contents($srcFullPath);
+        if ($bin === false) return false;
+        $srcImg = @imagecreatefromstring($bin);
+        if (!$srcImg) return false;
+
+        $sw = imagesx($srcImg);
+        $sh = imagesy($srcImg);
+        if ($sw <= 0 || $sh <= 0) {
+            imagedestroy($srcImg);
+            return false;
+        }
+
+        $side = min($sw, $sh);
+        $sx = (int)floor(($sw - $side) / 2);
+        $sy = (int)floor(($sh - $side) * 0.35);
+
+        $dstImg = imagecreatetruecolor($size, $size);
+        $white = imagecolorallocate($dstImg, 255, 255, 255);
+        imagefill($dstImg, 0, 0, $white);
+        imagecopyresampled($dstImg, $srcImg, 0, 0, $sx, $sy, $size, $size, $side, $side);
+
+        $thumbDir = dirname($thumbFullPath);
+        if (!is_dir($thumbDir)) {
+            @mkdir($thumbDir, 0755, true);
+        }
+        $ext = strtolower(pathinfo($thumbFullPath, PATHINFO_EXTENSION));
+        $ok = false;
+        if ($ext === 'webp' && function_exists('imagewebp')) {
+            $ok = @imagewebp($dstImg, $thumbFullPath, 78);
+        } elseif ($ext === 'png' && function_exists('imagepng')) {
+            $ok = @imagepng($dstImg, $thumbFullPath, 7);
+        } elseif (function_exists('imagejpeg')) {
+            $ok = @imagejpeg($dstImg, $thumbFullPath, 78);
+        }
+
+        imagedestroy($srcImg);
+        imagedestroy($dstImg);
+        return (bool)$ok;
+    }
+
+    public static function pesertaThumbUrl($relPath) {
+        if (empty($relPath) || strpos($relPath, 'uploads/ppg_peserta/') !== 0) {
+            return (string)$relPath;
+        }
+        $filename = basename($relPath);
+        $thumbRel = 'uploads/ppg_peserta/thumbs/' . $filename;
+        $rootDir = dirname(__DIR__);
+        $thumbFull = $rootDir . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'ppg_peserta' . DIRECTORY_SEPARATOR . 'thumbs' . DIRECTORY_SEPARATOR . $filename;
+        if (is_file($thumbFull)) {
+            return $thumbRel;
+        }
+        $srcFull = $rootDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relPath);
+        if (is_file($srcFull) && self::buildThumbFromFile($srcFull, $thumbFull, 96)) {
+            return $thumbRel;
+        }
+        return (string)$relPath;
     }
 
     private function removePesertaFotoFile($relPath) {
         if (empty($relPath) || strpos($relPath, 'uploads/ppg_peserta/') !== 0) {
             return;
         }
-        $fullPath = dirname(__DIR__) . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relPath);
+        $rootDir = dirname(__DIR__);
+        $fullPath = $rootDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relPath);
         if (is_file($fullPath)) {
             @unlink($fullPath);
+        }
+        $thumbFull = $rootDir . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'ppg_peserta' . DIRECTORY_SEPARATOR . 'thumbs' . DIRECTORY_SEPARATOR . basename($relPath);
+        if (is_file($thumbFull)) {
+            @unlink($thumbFull);
         }
     }
 
     private function savePesertaFoto($post, $files, $oldFoto = null) {
         $uploadDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'ppg_peserta';
+        $thumbDir = $uploadDir . DIRECTORY_SEPARATOR . 'thumbs';
         $hapusFoto = !empty($post['hapus_foto']);
 
         // Prioritas 1: Foto hasil resize client-side (base64 data URL)
@@ -532,6 +622,7 @@ class PpgController {
             if (@file_put_contents($target, $bin) === false) {
                 return ['error' => 'Gagal menyimpan file foto ke server.'];
             }
+            self::buildThumbFromFile($target, $thumbDir . DIRECTORY_SEPARATOR . $filename, 96);
             if (!empty($oldFoto)) {
                 $this->removePesertaFotoFile($oldFoto);
             }
@@ -556,6 +647,7 @@ class PpgController {
             if (!@move_uploaded_file($files['foto']['tmp_name'], $target)) {
                 return ['error' => 'Gagal mengunggah file foto.'];
             }
+            self::buildThumbFromFile($target, $thumbDir . DIRECTORY_SEPARATOR . $filename, 96);
             if (!empty($oldFoto)) {
                 $this->removePesertaFotoFile($oldFoto);
             }
@@ -1135,6 +1227,82 @@ class PpgController {
         }
         $user = $this->currentUser();
         return $this->model->deleteMusyawarohUsulan((int)$id, $user['username'] ?? '');
+    }
+
+    public function getMusyawarohPeriodeList() {
+        return $this->model->getMusyawarohPeriodeList();
+    }
+
+    public function getMusyawarohCeklisList($periode = '', $bulan = '', $doneFilter = '') {
+        return $this->model->getMusyawarohCeklisList(trim((string)$periode), trim((string)$bulan), trim((string)$doneFilter));
+    }
+
+    public function saveMusyawarohResumeAdmin($post) {
+        if (!$this->isAdminPpg() && !$this->hasPermission('dashboard')) {
+            return ['success' => false, 'message' => 'Akses ditolak. Hanya Admin PPG yang dapat menambahkan resume hasil musyawaroh.'];
+        }
+        if (!$this->verifyCSRFToken($post['csrf_token'] ?? '')) {
+            return ['success' => false, 'message' => 'Token keamanan tidak valid.'];
+        }
+        $judul = trim((string)($post['judul_usulan'] ?? ''));
+        $keputusan = trim((string)($post['keputusan_musyawaroh'] ?? ''));
+        if ($judul === '' || $keputusan === '') {
+            return ['success' => false, 'message' => 'Poin hasil musyawaroh dan uraian keputusan wajib diisi.'];
+        }
+        $tgl = trim((string)($post['tanggal_usulan'] ?? date('Y-m-d')));
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $tgl)) $tgl = date('Y-m-d');
+        $validKat = array_keys(self::musyawarohKategoriList());
+        $kat = in_array($post['kategori'] ?? '', $validKat, true) ? $post['kategori'] : 'lainnya';
+        $prio = in_array($post['prioritas'] ?? '', ['rendah', 'sedang', 'tinggi'], true) ? $post['prioritas'] : 'sedang';
+        $user = $this->currentUser();
+        $pic = trim((string)($post['penanggung_jawab'] ?? ''));
+        if ($pic === '') $pic = $user['nama_lengkap'] ?? ($user['username'] ?? 'Admin PPG');
+
+        $data = [
+            'tanggal_usulan' => $tgl,
+            'periode_musyawaroh' => trim((string)($post['periode_musyawaroh'] ?? '')),
+            'kategori' => $kat,
+            'prioritas' => $prio,
+            'judul_usulan' => $judul,
+            'uraian_usulan' => $keputusan,
+            'keputusan_musyawaroh' => $keputusan,
+            'pengusul_username' => $user['username'] ?? 'admin_ppg',
+            'pengusul_nama' => $pic,
+            'dibahas_oleh' => $user['nama_lengkap'] ?? ($user['username'] ?? 'Admin PPG'),
+        ];
+        if ($this->model->saveMusyawarohResumeAdmin($data)) {
+            return ['success' => true, 'message' => 'Poin resume hasil musyawaroh berhasil ditambahkan ke daftar ceklis.'];
+        }
+        return ['success' => false, 'message' => 'Gagal menyimpan resume hasil musyawaroh.'];
+    }
+
+    public function toggleMusyawarohDikerjakan($post) {
+        if (!$this->isAdminPpg() && !$this->hasPermission('dashboard')) {
+            return ['success' => false, 'message' => 'Akses ditolak. Hanya Admin PPG yang dapat mengubah ceklis musyawaroh.'];
+        }
+        if (!$this->verifyCSRFToken($post['csrf_token'] ?? '')) {
+            return ['success' => false, 'message' => 'Token keamanan tidak valid.'];
+        }
+        $id = isset($post['id']) ? (int)$post['id'] : 0;
+        if ($id <= 0) {
+            return ['success' => false, 'message' => 'ID musyawaroh tidak valid.'];
+        }
+        $isDone = !empty($post['is_dikerjakan']) && (string)$post['is_dikerjakan'] !== '0';
+        $catatan = trim((string)($post['catatan_pelaksanaan'] ?? ''));
+        $user = $this->currentUser();
+        $oleh = $user['nama_lengkap'] ?? ($user['username'] ?? 'Admin PPG');
+
+        if ($this->model->toggleMusyawarohDikerjakan($id, $isDone, $catatan, $oleh)) {
+            return [
+                'success' => true,
+                'id' => $id,
+                'is_dikerjakan' => $isDone ? 1 : 0,
+                'dikerjakan_oleh' => $isDone ? $oleh : '',
+                'dikerjakan_at' => $isDone ? date('d M Y H:i') : '',
+                'message' => $isDone ? 'Ditandai sudah dikerjakan.' : 'Ditandai belum dikerjakan.',
+            ];
+        }
+        return ['success' => false, 'message' => 'Gagal memperbarui ceklis musyawaroh.'];
     }
 
     // ==================== NAIK KELAS / TAHUN AJARAN ====================
@@ -1747,6 +1915,15 @@ class PpgController {
 
     public function getRekapKehadiranPerKelas($days = 30) {
         return $this->model->getRekapKehadiranPerKelas($days);
+    }
+
+    public function getJumlahSiswaPerJenjang() {
+        $rows = $this->model->getJumlahSiswaPerJenjang();
+        foreach ($rows as &$r) {
+            $r['label'] = $r['jenjang'] === 'belum_diatur' ? 'Belum Diatur' : self::jenjangLabel($r['jenjang']);
+        }
+        unset($r);
+        return $rows;
     }
 
     public function getAnalisisKehadiranBulanan($months = 6) {

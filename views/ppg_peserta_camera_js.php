@@ -232,10 +232,24 @@ function applyPesertaFotoResize() {
         if (aiBadgeEl) aiBadgeEl.classList.add('d-none');
     }
 
-    const dataUrl = canvas.toDataURL('image/jpeg', qualityPct / 100);
+    // Prioritaskan format WebP (lebih hemat ~25-35% ukuran file), fallback otomatis ke JPEG
+    const qFloat = qualityPct / 100;
+    let dataUrl = '';
+    let fmtLabel = 'JPEG';
+    try {
+        const webpUrl = canvas.toDataURL('image/webp', qFloat);
+        if (webpUrl && webpUrl.startsWith('data:image/webp')) {
+            dataUrl = webpUrl;
+            fmtLabel = 'WebP';
+        }
+    } catch (e) {}
+    if (!dataUrl) {
+        dataUrl = canvas.toDataURL('image/jpeg', qFloat);
+        fmtLabel = 'JPEG';
+    }
     document.getElementById('p_foto_resized').value = dataUrl;
     const estKb = Math.max(1, Math.round((dataUrl.length * 3) / 4 / 1024));
-    setPesertaFotoPreview(dataUrl, `Hasil resize: ${dw}×${dh} px (~${estKb} KB) — siap disimpan.`, true);
+    setPesertaFotoPreview(dataUrl, `Hasil optimalisasi (${fmtLabel}): ${dw}×${dh} px (~${estKb} KB) — siap disimpan.`, true);
 }
 
 function clearPesertaFoto() {
@@ -300,6 +314,53 @@ async function saveInlineKelompok() {
         }
     } catch (err) {
         if (msg) { msg.className = 'd-block mt-1 text-danger'; msg.textContent = 'Gagal terhubung ke server.'; }
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+async function deleteSelectedKelompok() {
+    const sel = document.getElementById('p_kelompok');
+    const btn = document.getElementById('btnDeleteKelompok');
+    const csrf = document.getElementById('p_csrf_token');
+    const portal = document.getElementById('ppgSpaView')?.getAttribute('data-portal') || 'admin';
+    if (!sel) return;
+    const nama = (sel.value || '').trim();
+    if (!nama) {
+        alert('Pilih terlebih dahulu kelompok pada dropdown yang ingin dihapus.');
+        sel.focus();
+        return;
+    }
+    if (!confirm('Hapus kelompok "' + nama + '" dari daftar dropdown?\n(Kolom kelompok pada murid yang memakai nama ini juga akan dikosongkan.)')) {
+        return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+        const fd = new FormData();
+        fd.append('delete_kelompok', '1');
+        fd.append('csrf_token', csrf ? csrf.value : '');
+        fd.append('nama_kelompok', nama);
+        const res = await fetch('ppg/api/fragment.php?portal=' + encodeURIComponent(portal), {
+            method: 'POST',
+            body: fd,
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin'
+        });
+        const json = await res.json();
+        if (json.success && Array.isArray(json.list)) {
+            sel.innerHTML = '<option value="">-- Pilih Kelompok --</option>';
+            json.list.forEach(item => {
+                const opt = document.createElement('option');
+                opt.value = item;
+                opt.textContent = item;
+                sel.appendChild(opt);
+            });
+            sel.value = '';
+        } else {
+            alert(json.message || 'Gagal menghapus kelompok.');
+        }
+    } catch (err) {
+        alert('Gagal terhubung ke server.');
     } finally {
         if (btn) btn.disabled = false;
     }

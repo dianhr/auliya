@@ -249,7 +249,7 @@ ppgRenderHead('Portal Admin PPG - Gapura Panca Waluya Jawa Barat', '#0f4c3a', '#
                 <span>Portal Admin PPG</span>
                 <span class="badge bg-warning text-dark d-none d-md-inline" style="font-size: 9px;">PESANTREN REMAJA</span>
             </div>
-            <small class="opacity-75" style="font-size: 11px; color: #fef3c7 !important;">Pondok Pesantren Auliya · Gapura Panca Waluya</small>
+            <small class="opacity-75" style="font-size: 11px; color: #fef3c7 !important;">Pondok Pesantren Auliya Â· Gapura Panca Waluya</small>
         </div>
     </div>
     <div class="d-flex align-items-center gap-2 gap-sm-3">
@@ -358,6 +358,12 @@ ppgRenderHead('Portal Admin PPG - Gapura Panca Waluya Jawa Barat', '#0f4c3a', '#
             <a href="ppg_admin.php?page=laporan&tab=eskul" data-spa-link data-spa-nav="laporan" class="ppg-nav-link py-1 small <?= ($page === 'laporan' && $activeLapTab === 'eskul') ? 'active' : 'opacity-75' ?>">
                 <i class="fas fa-trophy"></i><span>5. Ekstrakurikuler</span>
             </a>
+            <a href="ppg_admin.php?page=laporan&tab=musyawaroh_ceklis" data-spa-link data-spa-nav="laporan" class="ppg-nav-link py-1 small <?= ($page === 'laporan' && $activeLapTab === 'musyawaroh_ceklis') ? 'active' : 'opacity-75' ?>">
+                <i class="fas fa-list-check"></i><span>6. Ceklis Musyawaroh</span>
+            </a>
+            <a href="ppg_admin.php?page=laporan&tab=cetak_lengkap" data-spa-link data-spa-nav="laporan" class="ppg-nav-link py-1 small <?= ($page === 'laporan' && $activeLapTab === 'cetak_lengkap') ? 'active' : 'opacity-75' ?>">
+                <i class="fas fa-print text-warning"></i><span>7. Cetak Laporan Lengkap</span>
+            </a>
         </div>
     <?php endif; ?>
     <?php if ($isAdminPpg || $ppg->hasPermission('dashboard')): ?>
@@ -392,7 +398,7 @@ ppgRenderHead('Portal Admin PPG - Gapura Panca Waluya Jawa Barat', '#0f4c3a', '#
 
     <div class="jabar-sidebar-badge">
         <div class="fw-bold text-warning mb-1"><i class="fas fa-landmark me-1"></i>Gapura Panca Waluya</div>
-        <div class="opacity-75 lh-sm">Cageur · Bageur · Bener · Pinter · Singer</div>
+        <div class="opacity-75 lh-sm">Cageur Â· Bageur Â· Bener Â· Pinter Â· Singer</div>
     </div>
 </aside>
 
@@ -411,7 +417,7 @@ ppgRenderHead('Portal Admin PPG - Gapura Panca Waluya Jawa Barat', '#0f4c3a', '#
             </span>
             <div>
                 <div class="fw-bold small lh-sm d-flex flex-wrap align-items-center gap-2" style="letter-spacing: 0.2px;">
-                    <span><i class="fas fa-mosque text-warning me-1"></i>Pondok Pesantren Pendidikan Remaja Auliya · Gapura Panca Waluya</span>
+                    <span><i class="fas fa-mosque text-warning me-1"></i>Pondok Pesantren Pendidikan Remaja Auliya Â· Gapura Panca Waluya</span>
                 </div>
                 <div style="font-size: 11px; color: #dcfce7;">Membina Generasi Alim-Faqih, Berakhlakul Karimah &amp; Mandiri (Cabe Rawit s.d. Pra-Nikah)</div>
             </div>
@@ -465,6 +471,89 @@ ppgRenderHead('Portal Admin PPG - Gapura Panca Waluya Jawa Barat', '#0f4c3a', '#
 <script>
 let _berandaChartInstance = null;
 let _berandaMonthlyChartInstance = null;
+let _lapCetakJenjangInstance = null;
+let _lapCetakBulananInstance = null;
+
+function initLaporanCetakCharts() {
+    if (typeof window.Chart === 'undefined') return;
+    // 1. Grafik Jumlah Siswa per Jenjang
+    const jCanvas = document.getElementById('lapCetakJenjangChart');
+    const jDataEl = document.getElementById('lapCetakJenjangData');
+    if (jCanvas && jDataEl) {
+        if (_lapCetakJenjangInstance) { _lapCetakJenjangInstance.destroy(); _lapCetakJenjangInstance = null; }
+        let rows = [];
+        try { rows = JSON.parse(jDataEl.textContent || '[]'); } catch (e) { rows = []; }
+        if (Array.isArray(rows) && rows.length > 0) {
+            _lapCetakJenjangInstance = new Chart(jCanvas.getContext('2d'), {
+                type: 'bar',
+                data: {
+                    labels: rows.map(r => r.label || r.jenjang),
+                    datasets: [
+                        { label: 'Laki-laki (L)', data: rows.map(r => Number(r.laki || 0)), backgroundColor: '#0f4c3a', maxBarThickness: 38 },
+                        { label: 'Perempuan (P)', data: rows.map(r => Number(r.perempuan || 0)), backgroundColor: '#d4a017', borderRadius: { topLeft: 4, topRight: 4 }, maxBarThickness: 38 }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: false,
+                    plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } },
+                    scales: {
+                        x: { stacked: true, grid: { display: false } },
+                        y: { stacked: true, beginAtZero: true, ticks: { precision: 0, stepSize: 1 } }
+                    }
+                }
+            });
+        }
+    }
+
+    // 2. Grafik Tren Analisis Kehadiran per Bulan
+    const bCanvas = document.getElementById('lapCetakBulananChart');
+    const bDataEl = document.getElementById('lapCetakBulananData');
+    if (bCanvas && bDataEl) {
+        if (_lapCetakBulananInstance) { _lapCetakBulananInstance.destroy(); _lapCetakBulananInstance = null; }
+        let items = [];
+        try { items = JSON.parse(bDataEl.textContent || '[]'); } catch (e) { items = []; }
+        if (Array.isArray(items) && items.length > 0) {
+            _lapCetakBulananInstance = new Chart(bCanvas.getContext('2d'), {
+                type: 'bar',
+                data: {
+                    labels: items.map(it => it.label || it.ym),
+                    datasets: [
+                        {
+                            type: 'line',
+                            label: '% Kehadiran',
+                            data: items.map(it => Number(it.persen_hadir || 0)),
+                            borderColor: '#16a34a',
+                            borderWidth: 2.5,
+                            tension: 0.3,
+                            pointRadius: 4,
+                            pointBackgroundColor: '#0f4c3a',
+                            yAxisID: 'yPct',
+                            order: 0
+                        },
+                        { label: 'Hadir', data: items.map(it => Number(it.hadir || 0)), backgroundColor: '#0f4c3a', stack: 'abs', maxBarThickness: 36, order: 2 },
+                        { label: 'Izin', data: items.map(it => Number(it.izin || 0)), backgroundColor: '#d4a017', stack: 'abs', maxBarThickness: 36, order: 2 },
+                        { label: 'Sakit', data: items.map(it => Number(it.sakit || 0)), backgroundColor: '#0284c7', stack: 'abs', maxBarThickness: 36, order: 2 },
+                        { label: 'Alfa', data: items.map(it => Number(it.alfa || 0)), backgroundColor: '#dc2626', stack: 'abs', maxBarThickness: 36, order: 2 }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: false,
+                    plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } },
+                    scales: {
+                        x: { stacked: true, grid: { display: false } },
+                        y: { stacked: true, beginAtZero: true, position: 'left', ticks: { precision: 0 } },
+                        yPct: { beginAtZero: true, max: 100, position: 'right', grid: { drawOnChartArea: false }, ticks: { callback: v => v + '%' } }
+                    }
+                }
+            });
+        }
+    }
+}
+
 function initBerandaMonthlyChart() {
     const canvas = document.getElementById('berandaKehadiranBulananChart');
     const dataEl = document.getElementById('berandaKehadiranBulananData');
@@ -573,6 +662,7 @@ function initBerandaMonthlyChart() {
 }
 function initBerandaChart() {
     initBerandaMonthlyChart();
+    initLaporanCetakCharts();
     const canvas = document.getElementById('berandaMuridBarChart');
     const dataEl = document.getElementById('berandaMuridChartData');
     if (!canvas || !dataEl || typeof window.Chart === 'undefined') return;
@@ -770,411 +860,6 @@ function printBerandaF4() {
     }
     setTimeout(() => window.print(), 120);
 }
-let _pesertaRawImage = null;
-let _pesertaCamStream = null;
-let _pesertaCamFacing = 'environment';
-let _pesertaCamMeterTimer = null;
-
-function setPesertaFotoPreview(src, infoText, showDelete) {
-    const img = document.getElementById('p_foto_preview');
-    const ph = document.getElementById('p_foto_placeholder');
-    const btnDel = document.getElementById('p_btn_hapus_foto');
-    const info = document.getElementById('p_foto_info');
-    if (src) {
-        if (img) { img.src = src; img.classList.remove('d-none'); }
-        if (ph) ph.classList.add('d-none');
-        if (btnDel) btnDel.classList.toggle('d-none', !showDelete);
-    } else {
-        if (img) { img.src = ''; img.classList.add('d-none'); }
-        if (ph) ph.classList.remove('d-none');
-        if (btnDel) btnDel.classList.add('d-none');
-    }
-    if (info && infoText !== undefined) info.textContent = infoText;
-}
-
-function closePesertaCamera() {
-    if (_pesertaCamMeterTimer) {
-        clearInterval(_pesertaCamMeterTimer);
-        _pesertaCamMeterTimer = null;
-    }
-    if (_pesertaCamStream) {
-        _pesertaCamStream.getTracks().forEach(t => t.stop());
-        _pesertaCamStream = null;
-    }
-    const video = document.getElementById('p_cam_video');
-    if (video) video.srcObject = null;
-    const panel = document.getElementById('p_camera_panel');
-    if (panel) panel.classList.add('d-none');
-}
-
-async function openPesertaCamera() {
-    closePesertaCamera();
-    // Jika browser tidak mendukung getUserMedia (mis. HTTP non-localhost), langsung buka kamera bawaan HP
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        const camInp = document.getElementById('p_foto_camera_input');
-        if (camInp) camInp.click();
-        return;
-    }
-    try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: _pesertaCamFacing }, width: { ideal: 1280 }, height: { ideal: 1280 } },
-            audio: false
-        });
-        _pesertaCamStream = stream;
-        const panel = document.getElementById('p_camera_panel');
-        const video = document.getElementById('p_cam_video');
-        if (panel) panel.classList.remove('d-none');
-        if (video) {
-            video.srcObject = stream;
-            await video.play();
-        }
-        startCameraLightMeter();
-    } catch (err) {
-        // Fallback otomatis ke kamera bawaan HP jika izin/stream tidak tersedia
-        const camInp = document.getElementById('p_foto_camera_input');
-        if (camInp) camInp.click();
-    }
-}
-
-async function switchPesertaCamera() {
-    _pesertaCamFacing = (_pesertaCamFacing === 'environment') ? 'user' : 'environment';
-    await openPesertaCamera();
-}
-
-function startCameraLightMeter() {
-    if (_pesertaCamMeterTimer) clearInterval(_pesertaCamMeterTimer);
-    const meterEl = document.getElementById('p_cam_light_meter');
-    const video = document.getElementById('p_cam_video');
-    const probeCanvas = document.createElement('canvas');
-    probeCanvas.width = 48;
-    probeCanvas.height = 48;
-    const pCtx = probeCanvas.getContext('2d', { willReadFrequently: true });
-
-    _pesertaCamMeterTimer = setInterval(() => {
-        if (!video || video.readyState < 2 || !meterEl) return;
-        pCtx.drawImage(video, 0, 0, 48, 48);
-        const d = pCtx.getImageData(0, 0, 48, 48).data;
-        let sum = 0;
-        for (let i = 0; i < d.length; i += 4) {
-            sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-        }
-        const avg = sum / (48 * 48);
-        if (avg < 85) {
-            meterEl.className = 'badge bg-warning text-dark';
-            meterEl.innerHTML = '<i class="fas fa-moon me-1"></i>Agak Gelap · AI Siap Cerahkan';
-        } else if (avg > 195) {
-            meterEl.className = 'badge bg-info text-dark';
-            meterEl.innerHTML = '<i class="fas fa-sun me-1"></i>Terang · AI Siap Seimbangkan';
-        } else {
-            meterEl.className = 'badge bg-success';
-            meterEl.innerHTML = '<i class="fas fa-check me-1"></i>Cahaya Optimal';
-        }
-    }, 500);
-}
-
-function snapPesertaCamera() {
-    const video = document.getElementById('p_cam_video');
-    if (!video || video.readyState < 2) return;
-    const snapCanvas = document.createElement('canvas');
-    snapCanvas.width = video.videoWidth || 720;
-    snapCanvas.height = video.videoHeight || 720;
-    const sCtx = snapCanvas.getContext('2d');
-    sCtx.drawImage(video, 0, 0, snapCanvas.width, snapCanvas.height);
-
-    const img = new Image();
-    img.onload = function() {
-        _pesertaRawImage = img;
-        document.getElementById('p_hapus_foto').value = '0';
-        const aiCb = document.getElementById('p_ai_enhance');
-        if (aiCb) aiCb.checked = true;
-        const rc = document.getElementById('p_resize_controls');
-        if (rc) rc.classList.remove('d-none');
-        closePesertaCamera();
-        applyPesertaFotoResize();
-    };
-    img.src = snapCanvas.toDataURL('image/jpeg', 0.95);
-}
-
-function onPesertaFotoSelected(input, fromCamera) {
-    const file = input && input.files && input.files[0];
-    if (!file) return;
-    if (!file.type || !file.type.startsWith('image/')) {
-        alert('Pilih file gambar (JPG, PNG, atau WebP).');
-        input.value = '';
-        return;
-    }
-    const reader = new FileReader();
-    reader.onload = function(ev) {
-        const img = new Image();
-        img.onload = function() {
-            _pesertaRawImage = img;
-            document.getElementById('p_hapus_foto').value = '0';
-            const aiCb = document.getElementById('p_ai_enhance');
-            if (aiCb && fromCamera) aiCb.checked = true;
-            const rc = document.getElementById('p_resize_controls');
-            if (rc) rc.classList.remove('d-none');
-            closePesertaCamera();
-            applyPesertaFotoResize();
-        };
-        img.src = ev.target.result;
-    };
-    reader.readAsDataURL(file);
-}
-
-// On-Device AI/ML Light & Photo Optimizer (Auto-Exposure Gamma, White Balance, Adaptive Contrast & Unsharp Mask)
-function enhancePhotoWithML(ctx, w, h, level) {
-    const imgData = ctx.getImageData(0, 0, w, h);
-    const data = imgData.data;
-    const totalPixels = w * h;
-    if (totalPixels === 0) return '';
-
-    // 1. Analisis histogram cahaya & saluran warna
-    const hist = new Uint32Array(256);
-    let sumR = 0, sumG = 0, sumB = 0, sumY = 0;
-    for (let i = 0; i < data.length; i += 4) {
-        const r = data[i], g = data[i + 1], b = data[i + 2];
-        const y = Math.min(255, Math.max(0, Math.round(0.299 * r + 0.587 * g + 0.114 * b)));
-        hist[y]++;
-        sumR += r; sumG += g; sumB += b; sumY += y;
-    }
-    const meanY = sumY / totalPixels;
-    const meanR = sumR / totalPixels;
-    const meanG = sumG / totalPixels;
-    const meanB = sumB / totalPixels;
-    const meanGray = (meanR + meanG + meanB) / 3 || 1;
-
-    // Cari persentil 2% & 98% untuk contrast stretching yang aman tanpa clipping wajah
-    let acc = 0, pLow = 0, pHigh = 255;
-    const lowTarget = totalPixels * 0.02;
-    const highTarget = totalPixels * 0.98;
-    for (let v = 0; v < 256; v++) {
-        acc += hist[v];
-        if (acc <= lowTarget) pLow = v;
-        if (acc <= highTarget) pHigh = v;
-    }
-    if (pHigh - pLow < 30) { pLow = 0; pHigh = 255; }
-
-    // 2. Hitung parameter adaptif berdasarkan level AI & kondisi cahaya
-    const strength = level === 'strong' ? 1.0 : (level === 'soft' ? 0.5 : 0.78);
-    const targetMean = level === 'strong' ? 148 : 134;
-    let gamma = 1.0;
-    if (meanY < targetMean - 8) {
-        const ratio = Math.max(0.45, meanY / targetMean);
-        gamma = 1.0 - (1.0 - Math.pow(ratio, 0.55)) * strength;
-        gamma = Math.max(0.55, Math.min(1.0, gamma));
-    } else if (meanY > 180) {
-        gamma = 1.0 + Math.min(0.32, ((meanY - 175) / 140) * strength);
-    }
-
-    // Gray-World White Balance teredam (menjaga warna kulit tetap alami)
-    const wbMix = 0.42 * strength;
-    const gainR = 1 + (Math.max(0.82, Math.min(1.22, meanGray / (meanR || 1))) - 1) * wbMix;
-    const gainG = 1 + (Math.max(0.82, Math.min(1.22, meanGray / (meanG || 1))) - 1) * wbMix;
-    const gainB = 1 + (Math.max(0.82, Math.min(1.22, meanGray / (meanB || 1))) - 1) * wbMix;
-
-    // Precompute LUT gamma + contrast stretch
-    const stretchMix = 0.45 * strength;
-    const lut = new Uint8ClampedArray(256);
-    for (let v = 0; v < 256; v++) {
-        const stretched = ((v - pLow) / (pHigh - pLow)) * 255;
-        const blended = v * (1 - stretchMix) + Math.max(0, Math.min(255, stretched)) * stretchMix;
-        const gammaVal = 255 * Math.pow(blended / 255, gamma);
-        // Shadow lift halus untuk foto backlight
-        const shadowBoost = (meanY < 115 && v < 90) ? ((90 - v) * 0.22 * strength) : 0;
-        lut[v] = Math.max(0, Math.min(255, Math.round(gammaVal + shadowBoost)));
-    }
-
-    // Terapkan WB + LUT + sedikit vibrance alami
-    const satBoost = 1 + 0.08 * strength;
-    for (let i = 0; i < data.length; i += 4) {
-        let r = lut[Math.min(255, Math.max(0, Math.round(data[i] * gainR)))];
-        let g = lut[Math.min(255, Math.max(0, Math.round(data[i + 1] * gainG)))];
-        let b = lut[Math.min(255, Math.max(0, Math.round(data[i + 2] * gainB)))];
-        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-        data[i]     = Math.min(255, Math.max(0, Math.round(luma + (r - luma) * satBoost)));
-        data[i + 1] = Math.min(255, Math.max(0, Math.round(luma + (g - luma) * satBoost)));
-        data[i + 2] = Math.min(255, Math.max(0, Math.round(luma + (b - luma) * satBoost)));
-    }
-
-    // 3. Unsharp Mask halus (3x3) untuk ketajaman wajah pas foto
-    const sharpAmt = 0.28 * strength;
-    const copy = new Uint8ClampedArray(data);
-    for (let y = 1; y < h - 1; y++) {
-        for (let x = 1; x < w - 1; x++) {
-            const idx = (y * w + x) * 4;
-            for (let c = 0; c < 3; c++) {
-                const center = copy[idx + c];
-                const blur = (
-                    copy[idx - 4 + c] + copy[idx + 4 + c] +
-                    copy[idx - w * 4 + c] + copy[idx + w * 4 + c]
-                ) * 0.25;
-                data[idx + c] = Math.min(255, Math.max(0, Math.round(center + (center - blur) * sharpAmt)));
-            }
-        }
-    }
-
-    ctx.putImageData(imgData, 0, 0);
-
-    // Ringkasan hasil optimasi AI
-    const notes = [];
-    if (gamma < 0.96) notes.push('Cahaya +' + Math.round((1 - gamma) * 100) + '%');
-    else if (gamma > 1.05) notes.push('Overexposure diseimbangkan');
-    else notes.push('Cahaya seimbang');
-    notes.push('White Balance & Ketajaman AI');
-    return 'AI Aktif: ' + notes.join(' · ');
-}
-
-function applyPesertaFotoResize() {
-    if (!_pesertaRawImage) return;
-    const maxPx = parseInt(document.getElementById('p_resize_max').value, 10) || 0;
-    const mode = document.getElementById('p_resize_mode').value || 'square';
-    const qualityPct = parseInt(document.getElementById('p_resize_quality').value, 10) || 82;
-    const aiEnabled = !!(document.getElementById('p_ai_enhance') && document.getElementById('p_ai_enhance').checked);
-    const aiLevel = (document.getElementById('p_ai_level') && document.getElementById('p_ai_level').value) || 'auto';
-    const qLbl = document.getElementById('p_resize_quality_lbl');
-    if (qLbl) qLbl.textContent = qualityPct + '%';
-
-    const srcW = _pesertaRawImage.naturalWidth || _pesertaRawImage.width;
-    const srcH = _pesertaRawImage.naturalHeight || _pesertaRawImage.height;
-    let sx = 0, sy = 0, sw = srcW, sh = srcH;
-    let dw = srcW, dh = srcH;
-
-    if (mode === 'square') {
-        const side = Math.min(srcW, srcH);
-        sx = Math.floor((srcW - side) / 2);
-        // Bias ke bagian atas (35%) agar kepala/wajah pas foto tidak terpotong
-        sy = Math.floor((srcH - side) * 0.35);
-        sw = side;
-        sh = side;
-        const target = (maxPx > 0 && side > maxPx) ? maxPx : side;
-        dw = target;
-        dh = target;
-    } else if (maxPx > 0 && (srcW > maxPx || srcH > maxPx)) {
-        const ratio = Math.min(maxPx / srcW, maxPx / srcH);
-        dw = Math.max(1, Math.round(srcW * ratio));
-        dh = Math.max(1, Math.round(srcH * ratio));
-    }
-
-    const canvas = document.createElement('canvas');
-    canvas.width = dw;
-    canvas.height = dh;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, dw, dh);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(_pesertaRawImage, sx, sy, sw, sh, 0, 0, dw, dh);
-
-    const aiStatusEl = document.getElementById('p_ai_status');
-    const aiBadgeEl = document.getElementById('p_ai_badge');
-    if (aiEnabled) {
-        const summary = enhancePhotoWithML(ctx, dw, dh, aiLevel);
-        if (aiStatusEl) { aiStatusEl.textContent = summary; aiStatusEl.classList.remove('d-none'); }
-        if (aiBadgeEl) aiBadgeEl.classList.remove('d-none');
-    } else {
-        if (aiStatusEl) aiStatusEl.classList.add('d-none');
-        if (aiBadgeEl) aiBadgeEl.classList.add('d-none');
-    }
-
-    const dataUrl = canvas.toDataURL('image/jpeg', qualityPct / 100);
-    document.getElementById('p_foto_resized').value = dataUrl;
-    const estKb = Math.max(1, Math.round((dataUrl.length * 3) / 4 / 1024));
-    setPesertaFotoPreview(dataUrl, `Hasil resize: ${dw}×${dh} px (~${estKb} KB) — siap disimpan.`, true);
-}
-
-function clearPesertaFoto() {
-    closePesertaCamera();
-    _pesertaRawImage = null;
-    const f = document.getElementById('p_foto_file'); if (f) f.value = '';
-    const fc = document.getElementById('p_foto_camera_input'); if (fc) fc.value = '';
-    const r = document.getElementById('p_foto_resized'); if (r) r.value = '';
-    const h = document.getElementById('p_hapus_foto'); if (h) h.value = '1';
-    const rc = document.getElementById('p_resize_controls'); if (rc) rc.classList.add('d-none');
-    const aiStatusEl = document.getElementById('p_ai_status'); if (aiStatusEl) aiStatusEl.classList.add('d-none');
-    const aiBadgeEl = document.getElementById('p_ai_badge'); if (aiBadgeEl) aiBadgeEl.classList.add('d-none');
-    setPesertaFotoPreview('', 'Foto akan dihapus saat disimpan.', false);
-}
-
-// Otomatis matikan kamera jika modal Peserta ditutup
-document.addEventListener('hidden.bs.modal', (ev) => {
-    if (ev.target && ev.target.id === 'pesertaModal') {
-        closePesertaCamera();
-    }
-});
-
-function toggleInlineKelompok(forceState) {
-    const wrap = document.getElementById('inlineKelompokWrap');
-    const inp = document.getElementById('inlineKelompokInput');
-    const msg = document.getElementById('inlineKelompokMsg');
-    if (!wrap) return;
-    const show = typeof forceState === 'boolean' ? forceState : wrap.classList.contains('d-none');
-    wrap.classList.toggle('d-none', !show);
-    if (show && inp) {
-        inp.value = '';
-        if (msg) { msg.className = 'd-block mt-1 text-muted'; msg.textContent = 'Tekan Enter atau klik Tambah untuk menyimpan ke daftar.'; }
-        setTimeout(() => inp.focus(), 50);
-    }
-}
-
-async function saveInlineKelompok() {
-    const inp = document.getElementById('inlineKelompokInput');
-    const btn = document.getElementById('inlineKelompokSaveBtn');
-    const msg = document.getElementById('inlineKelompokMsg');
-    const sel = document.getElementById('p_kelompok');
-    const csrf = document.getElementById('p_csrf_token');
-    if (!inp || !sel) return;
-    const nama = inp.value.trim();
-    if (!nama) {
-        if (msg) { msg.className = 'd-block mt-1 text-danger'; msg.textContent = 'Nama kelompok wajib diisi.'; }
-        inp.focus();
-        return;
-    }
-    if (btn) btn.disabled = true;
-    try {
-        const fd = new FormData();
-        fd.append('add_kelompok', '1');
-        fd.append('csrf_token', csrf ? csrf.value : '');
-        fd.append('nama_kelompok', nama);
-        const res = await fetch('ppg/api/fragment.php?portal=admin', {
-            method: 'POST',
-            body: fd,
-            headers: { 'X-Requested-With': 'XMLHttpRequest' },
-            credentials: 'same-origin'
-        });
-        const json = await res.json();
-        if (json.success && Array.isArray(json.list)) {
-            sel.innerHTML = '<option value="">-- Pilih Kelompok --</option>';
-            json.list.forEach(item => {
-                const opt = document.createElement('option');
-                opt.value = item;
-                opt.textContent = item;
-                sel.appendChild(opt);
-            });
-            sel.value = json.nama_kelompok || nama;
-            toggleInlineKelompok(false);
-        } else if (msg) {
-            msg.className = 'd-block mt-1 text-danger';
-            msg.textContent = json.message || 'Gagal menambahkan kelompok.';
-        }
-    } catch (err) {
-        if (msg) { msg.className = 'd-block mt-1 text-danger'; msg.textContent = 'Gagal terhubung ke server.'; }
-    } finally {
-        if (btn) btn.disabled = false;
-    }
-}
-
-function setKelompokSelectValue(val) {
-    const sel = document.getElementById('p_kelompok');
-    if (!sel) return;
-    const v = (val || '').trim();
-    if (v !== '' && !Array.from(sel.options).some(o => o.value === v)) {
-        const opt = document.createElement('option');
-        opt.value = v;
-        opt.textContent = v;
-        sel.appendChild(opt);
-    }
-    sel.value = v;
-}
 
 // ==================== IMPORT & TEMPLATE EXCEL PESERTA PPG (SheetJS CDN) ====================
 function ensureXlsxLoaded() {
@@ -1215,7 +900,7 @@ function downloadTemplatePesertaExcel() {
         ['alamat', 'Opsional'],
         ['status', 'aktif / nonaktif / lulus (default: aktif)'],
         ['catatan', 'Opsional'],
-        ['Catatan Jenjang', 'Jenjang PPG tidak perlu diisi di Excel — otomatis mengikuti kelas saat Enroll Siswa di Setting PPG Langkah 3']
+        ['Catatan Jenjang', 'Jenjang PPG tidak perlu diisi di Excel â€” otomatis mengikuti kelas saat Enroll Siswa di Setting PPG Langkah 3']
     ];
     const wsPanduan = XLSX.utils.aoa_to_sheet(panduan);
     wsPanduan['!cols'] = [{ wch: 20 }, { wch: 68 }];
@@ -1342,7 +1027,7 @@ function onExcelPesertaFileSelected(input) {
                         <td>${escHtml(r.jenis_kelamin)}</td>
                         <td>${escHtml(r.tanggal_lahir || '-')}</td>
                         <td>${escHtml(r.kelompok || '-')}</td>
-                        <td>${escHtml(r.nama_orangtua || '-')}${r.no_hp_orangtua ? ' · ' + escHtml(r.no_hp_orangtua) : ''}</td>
+                        <td>${escHtml(r.nama_orangtua || '-')}${r.no_hp_orangtua ? ' Â· ' + escHtml(r.no_hp_orangtua) : ''}</td>
                         <td>${escHtml(r.status || 'aktif')}</td>
                     </tr>
                 `).join('');
@@ -1365,15 +1050,6 @@ function onExcelPesertaFileSelected(input) {
 }
 
 let _currentDetailPeserta = null;
-
-function previewPesertaFoto(src, nama) {
-    if (!src) return;
-    const img = document.getElementById('fp_img');
-    const title = document.getElementById('fp_title');
-    if (img) img.src = src;
-    if (title) title.textContent = 'Foto: ' + (nama || 'Peserta PPG');
-    new bootstrap.Modal(document.getElementById('fotoPreviewModal')).show();
-}
 
 function viewPesertaDetail(p) {
     _currentDetailPeserta = p;
@@ -1447,58 +1123,6 @@ function viewPesertaDetail(p) {
     new bootstrap.Modal(document.getElementById('pesertaDetailModal')).show();
 }
 
-function resetPesertaForm() {
-    closePesertaCamera();
-    _pesertaRawImage = null;
-    document.getElementById('pesertaModalTitle').textContent = 'Tambah Peserta PPG';
-    document.getElementById('peserta_id').value = 0;
-    ['p_nama_lengkap','p_nama_panggilan','p_tanggal_lahir','p_nama_orangtua','p_no_hp_orangtua','p_alamat','p_catatan','p_foto_resized'].forEach(id => {
-        const el = document.getElementById(id); if (el) el.value = '';
-    });
-    const f = document.getElementById('p_foto_file'); if (f) f.value = '';
-    const fc = document.getElementById('p_foto_camera_input'); if (fc) fc.value = '';
-    const h = document.getElementById('p_hapus_foto'); if (h) h.value = '0';
-    const rc = document.getElementById('p_resize_controls'); if (rc) rc.classList.add('d-none');
-    const aiS = document.getElementById('p_ai_status'); if (aiS) aiS.classList.add('d-none');
-    const aiB = document.getElementById('p_ai_badge'); if (aiB) aiB.classList.add('d-none');
-    setPesertaFotoPreview('', 'Ambil langsung dari kamera HP atau galeri. Otomatis dioptimalkan cahaya & di-resize.', false);
-    setKelompokSelectValue('');
-    toggleInlineKelompok(false);
-    document.getElementById('p_jenis_kelamin').value = 'L';
-    if (document.getElementById('p_jenjang')) document.getElementById('p_jenjang').value = '';
-    document.getElementById('p_status').value = 'aktif';
-}
-function editPeserta(p) {
-    closePesertaCamera();
-    _pesertaRawImage = null;
-    document.getElementById('pesertaModalTitle').textContent = 'Edit Peserta PPG';
-    document.getElementById('peserta_id').value = p.id || 0;
-    document.getElementById('p_nama_lengkap').value = p.nama_lengkap || '';
-    document.getElementById('p_nama_panggilan').value = p.nama_panggilan || '';
-    document.getElementById('p_jenis_kelamin').value = p.jenis_kelamin || 'L';
-    document.getElementById('p_tanggal_lahir').value = p.tanggal_lahir || '';
-    if (document.getElementById('p_jenjang')) document.getElementById('p_jenjang').value = p.jenjang || '';
-    setKelompokSelectValue(p.kelompok || '');
-    toggleInlineKelompok(false);
-    document.getElementById('p_nama_orangtua').value = p.nama_orangtua || '';
-    document.getElementById('p_no_hp_orangtua').value = p.no_hp_orangtua || '';
-    document.getElementById('p_alamat').value = p.alamat || '';
-    document.getElementById('p_status').value = p.status || 'aktif';
-    document.getElementById('p_catatan').value = p.catatan || '';
-    const f = document.getElementById('p_foto_file'); if (f) f.value = '';
-    const fc = document.getElementById('p_foto_camera_input'); if (fc) fc.value = '';
-    const r = document.getElementById('p_foto_resized'); if (r) r.value = '';
-    const h = document.getElementById('p_hapus_foto'); if (h) h.value = '0';
-    const rc = document.getElementById('p_resize_controls'); if (rc) rc.classList.add('d-none');
-    const aiS = document.getElementById('p_ai_status'); if (aiS) aiS.classList.add('d-none');
-    const aiB = document.getElementById('p_ai_badge'); if (aiB) aiB.classList.add('d-none');
-    if (p.foto) {
-        setPesertaFotoPreview(p.foto, 'Foto tersimpan. Ambil foto baru dari kamera atau galeri untuk mengganti.', true);
-    } else {
-        setPesertaFotoPreview('', 'Belum ada foto. Klik Ambil Foto (Kamera) atau Galeri.', false);
-    }
-    new bootstrap.Modal(document.getElementById('pesertaModal')).show();
-}
 function onSelectPengajarUser() {
     const sel = document.getElementById('g_user_id');
     const namaInput = document.getElementById('g_nama_lengkap');
@@ -1777,11 +1401,11 @@ function openEnrollModal(cls) {
     const jidEl = document.getElementById('enr_jadwal_id');
     if (jidEl) jidEl.value = cls.id || 0;
     const subEl = document.getElementById('enr_modal_sub');
-    if (subEl) subEl.textContent = (cls.nama_kelas || '-') + ' · ' + (cls.jenjang_label || '');
+    if (subEl) subEl.textContent = (cls.nama_kelas || '-') + ' Â· ' + (cls.jenjang_label || '');
     const namaEl = document.getElementById('enr_kelas_nama');
     if (namaEl) namaEl.textContent = (cls.nama_kelas || '-') + ' (' + (cls.jenjang_label || '') + ')';
     const metaEl = document.getElementById('enr_kelas_meta');
-    if (metaEl) metaEl.textContent = 'Pengajar: ' + (cls.nama_pengajar || 'Belum diatur') + ' · Jadwal: ' + (cls.jadwal || '-');
+    if (metaEl) metaEl.textContent = 'Pengajar: ' + (cls.nama_pengajar || 'Belum diatur') + ' Â· Jadwal: ' + (cls.jadwal || '-');
 
     const selectedSet = new Set((cls.anggota_ids || []).map(Number));
     document.querySelectorAll('.mapping-checkbox').forEach(cb => {
@@ -1840,7 +1464,7 @@ function filterMappingList() {
 function openMusyawarohModal(u) {
     document.getElementById('ms_id').value = u.id || 0;
     document.getElementById('ms_judul').textContent = u.judul_usulan || '-';
-    document.getElementById('ms_meta').textContent = 'Pengusul: ' + (u.pengusul_nama || '-') + (u.nama_kelas ? ' · Kelas: ' + u.nama_kelas : '') + ' · Tanggal: ' + (u.tanggal_usulan || '-');
+    document.getElementById('ms_meta').textContent = 'Pengusul: ' + (u.pengusul_nama || '-') + (u.nama_kelas ? ' Â· Kelas: ' + u.nama_kelas : '') + ' Â· Tanggal: ' + (u.tanggal_usulan || '-');
     document.getElementById('ms_uraian').textContent = u.uraian_usulan || '';
     document.getElementById('ms_status').value = u.status || 'diagendakan';
     document.getElementById('ms_periode').value = u.periode_musyawaroh || '';
@@ -1891,7 +1515,69 @@ function exportLaporanPpgExcel() {
     const tgl = new Date().toISOString().slice(0, 10);
     XLSX.writeFile(wb, 'Laporan_PPG_' + sheetName + '_' + tgl + '.xlsx');
 }
+async function toggleMusyawarohCeklis(id) {
+    const cb = document.getElementById('mc_cb_' + id);
+    const noteEl = document.getElementById('mc_note_' + id);
+    const csrfEl = document.getElementById('ceklis_musy_csrf');
+    if (!cb) return;
+    const isDone = cb.checked ? '1' : '0';
+    cb.disabled = true;
+    try {
+        const fd = new FormData();
+        fd.append('toggle_musyawaroh_ceklis', '1');
+        fd.append('csrf_token', csrfEl ? csrfEl.value : '');
+        fd.append('id', String(id));
+        fd.append('is_dikerjakan', isDone);
+        fd.append('catatan_pelaksanaan', noteEl ? noteEl.value.trim() : '');
+        const res = await fetch('ppg/api/fragment.php?portal=admin', {
+            method: 'POST',
+            body: fd,
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin'
+        });
+        const json = await res.json();
+        if (json.success) {
+            const done = Number(json.is_dikerjakan) === 1;
+            const row = document.getElementById('mc_row_' + id);
+            const title = document.getElementById('mc_title_' + id);
+            const cell = document.getElementById('mc_status_cell_' + id);
+            if (row) {
+                row.classList.toggle('table-success', done);
+                row.classList.toggle('bg-opacity-10', done);
+            }
+            if (title) {
+                title.classList.toggle('text-decoration-line-through', done);
+                title.classList.toggle('text-muted', done);
+                title.classList.toggle('text-dark', !done);
+            }
+            if (cell) {
+                cell.innerHTML = done
+                    ? '<span class="badge bg-success rounded-pill"><i class="fas fa-check me-1"></i>Sudah Dikerjakan</span><div class="text-muted mt-1" style="font-size:10.5px;">' + (json.dikerjakan_oleh || 'Admin') + (json.dikerjakan_at ? '<br>' + json.dikerjakan_at : '') + '</div>'
+                    : '<span class="badge bg-danger bg-opacity-10 text-danger border border-danger-subtle rounded-pill">Belum Dikerjakan</span>';
+            }
+            const allCbs = document.querySelectorAll('.mc-checkbox');
+            let sudah = 0;
+            allCbs.forEach(c => { if (c.checked) sudah++; });
+            const total = allCbs.length;
+            const belum = total - sudah;
+            const pct = total > 0 ? Math.round((sudah / total) * 1000) / 10 : 0;
+            const elS = document.getElementById('mc_tot_sudah'); if (elS) elS.textContent = sudah;
+            const elB = document.getElementById('mc_tot_belum'); if (elB) elB.textContent = belum;
+            const elP = document.getElementById('mc_pct_label'); if (elP) elP.textContent = pct + '%';
+            const elBar = document.getElementById('mc_pct_bar'); if (elBar) elBar.style.width = pct + '%';
+        } else {
+            cb.checked = !cb.checked;
+            alert(json.message || 'Gagal memperbarui ceklis musyawaroh.');
+        }
+    } catch (err) {
+        cb.checked = !cb.checked;
+        alert('Gagal terhubung ke server.');
+    } finally {
+        cb.disabled = false;
+    }
+}
 </script>
 <?php include __DIR__ . '/views/ppg_capaian_grid_modal.php'; ?>
+<?php include __DIR__ . '/views/ppg_peserta_camera_js.php'; ?>
 </body>
 </html>
